@@ -11,11 +11,11 @@ defineEmits<{
 </script>
 
 <template>
-  <!-- Header Sticky Unificado (Boutique Dulce Fe - Reutilizable y Alineado) -->
+  <!-- Header Sticky Unificado (Borde a borde: logo izquierda, nav centrado, acciones derecha) -->
   <header class="z-40 sticky top-0 w-full bg-brand-cream/95 backdrop-blur-md border-b border-brand-primary/10 transition-all duration-300 shadow-soft-sm">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-12 py-3.5 sm:py-4 flex justify-between items-center">
-      <!-- Logo -->
-      <NuxtLink to="/" class="flex items-center gap-3 sm:gap-3.5 group cursor-pointer">
+    <div class="w-full px-4 sm:px-6 lg:px-8 py-3.5 sm:py-4 relative flex justify-between items-center">
+      <!-- Logo (Izquierda del todo) -->
+      <NuxtLink to="/" class="flex items-center gap-3 sm:gap-3.5 group cursor-pointer shrink-0 z-10">
         <div class="w-10 h-10 sm:w-11 sm:h-11 border border-brand-primary/20 bg-surface rounded-full flex items-center justify-center text-brand-primary shadow-soft-sm group-hover:scale-105 transition-transform shrink-0">
           <Icon name="lucide:wheat" class="w-5 h-5 sm:w-6 sm:h-6" />
         </div>
@@ -23,37 +23,37 @@ defineEmits<{
           <span class="text-xl sm:text-2xl font-playfair font-black tracking-tight text-brand-secondary group-hover:text-brand-primary transition-colors leading-tight block">
             Dulce Fe
           </span>
-          <p class="text-[8px] sm:text-[9px] font-bold text-brand-primary uppercase tracking-[0.25em] mt-0.5">Pastelería Fina</p>
+          <p class="text-[8px] sm:text-[9px] font-bold text-brand-primary uppercase tracking-[0.25em] mt-0.5">Pastelería Fina Artesanal</p>
         </div>
       </NuxtLink>
 
-      <!-- Navegación Central (Desktop >= md) -->
-      <nav class="hidden md:flex items-center gap-3 lg:gap-5 text-sm font-bold tracking-wide">
+      <!-- Navegación Central (Desktop >= md, centrada exactamente respecto al ancho completo) -->
+      <nav class="hidden md:flex items-center gap-2 lg:gap-4 text-sm font-bold tracking-wide md:absolute md:left-1/2 md:-translate-x-1/2">
         <NuxtLink 
           to="/" 
           active-class="text-brand-primary font-black bg-brand-primary/10 shadow-xs"
-          class="px-3.5 py-2 rounded-full text-brand-secondary/85 hover:text-brand-primary hover:bg-brand-primary/10 hover:shadow-soft-sm transition-all duration-200 cursor-pointer"
+          class="px-3.5 py-2 rounded-full text-brand-secondary/85 hover:text-brand-primary hover:bg-brand-primary/10 hover:shadow-soft-sm transition-all duration-200 cursor-pointer whitespace-nowrap"
         >
           Inicio
         </NuxtLink>
         <NuxtLink 
           to="/menu" 
           active-class="text-brand-primary font-black bg-brand-primary/10 shadow-xs"
-          class="px-3.5 py-2 rounded-full text-brand-secondary/85 hover:text-brand-primary hover:bg-brand-primary/10 hover:shadow-soft-sm transition-all duration-200 cursor-pointer"
+          class="px-3.5 py-2 rounded-full text-brand-secondary/85 hover:text-brand-primary hover:bg-brand-primary/10 hover:shadow-soft-sm transition-all duration-200 cursor-pointer whitespace-nowrap"
         >
           Carta & Menú
         </NuxtLink>
         <NuxtLink 
           to="/perfil?tab=pedidos" 
           active-class="text-brand-primary font-black bg-brand-primary/10 shadow-xs"
-          class="px-3.5 py-2 rounded-full text-brand-secondary/85 hover:text-brand-primary hover:bg-brand-primary/10 hover:shadow-soft-sm transition-all duration-200 cursor-pointer"
+          class="px-3.5 py-2 rounded-full text-brand-secondary/85 hover:text-brand-primary hover:bg-brand-primary/10 hover:shadow-soft-sm transition-all duration-200 cursor-pointer whitespace-nowrap"
         >
           Mis Pedidos
         </NuxtLink>
       </nav>
 
-      <!-- Acciones: Carrito, Perfil (Desktop) y Botón Hamburguesa (Móvil) -->
-      <div class="flex items-center gap-2 sm:gap-3">
+      <!-- Acciones: Carrito, Perfil (Desktop) y Botón Hamburguesa (Móvil) a la derecha del todo -->
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0 z-10">
         <!-- Botón de Carrito (Visible en desktop y móvil) -->
         <button 
           @click="cartStore.openDrawer()" 
