@@ -27,8 +27,8 @@ defineEmits<{
         </div>
       </NuxtLink>
 
-      <!-- Navegación Central (Desktop >= md, centrada exactamente respecto al ancho completo) -->
-      <nav class="hidden md:flex items-center gap-2 lg:gap-4 text-sm font-bold tracking-wide md:absolute md:left-1/2 md:-translate-x-1/2">
+      <!-- Navegación Central (Flujo flex en lg, centrado absoluto en xl+ para evitar choque con Admin) -->
+      <nav class="hidden lg:flex items-center gap-1 xl:gap-3 text-xs xl:text-sm font-bold tracking-wide xl:absolute xl:left-1/2 xl:-translate-x-1/2">
         <NuxtLink 
           to="/" 
           active-class="text-brand-primary font-black bg-brand-primary/10 shadow-xs"
@@ -81,8 +81,8 @@ defineEmits<{
           </ClientOnly>
         </button>
 
-        <!-- Acciones de Usuario (Solo Desktop >= md) -->
-        <div class="hidden md:flex items-center gap-2.5 sm:gap-3">
+        <!-- Acciones de Usuario (Solo Desktop >= lg) -->
+        <div class="hidden lg:flex items-center gap-2.5 sm:gap-3">
           <ClientOnly>
             <template v-if="authStore.isLoggedIn">
               <!-- Acceso a Panel Admin si es Administrador (Solo Desktop) -->
@@ -123,11 +123,11 @@ defineEmits<{
           </ClientOnly>
         </div>
 
-        <!-- Botón Menú Hamburguesa (Exclusivo Mobile / Tablet < md) -->
+        <!-- Botón Menú Hamburguesa (Mobile y Tablet < lg) -->
         <button 
           type="button" 
           @click="$emit('open-mobile-menu')"
-          class="md:hidden flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-brand-primary/20 bg-surface hover:bg-brand-cream text-brand-secondary transition-all shadow-soft-sm active:scale-95 cursor-pointer"
+          class="lg:hidden flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-brand-primary/20 bg-surface hover:bg-brand-cream text-brand-secondary transition-all shadow-soft-sm active:scale-95 cursor-pointer"
           aria-label="Abrir menú de navegación"
         >
           <Icon name="lucide:menu" class="w-5 h-5 text-brand-primary" />

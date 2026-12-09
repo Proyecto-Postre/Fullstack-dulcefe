@@ -84,7 +84,7 @@ watch(
 
 // Modo de vista en desktop ('lista' Master-Detail vs 'vitrina' Bento/Grid)
 const cartStore = useCartStore();
-const viewMode = ref<"lista" | "vitrina">("lista");
+const viewMode = ref<"lista" | "vitrina">("vitrina");
 const selectedListProductId = ref<number | null>(null);
 
 watch(
@@ -124,7 +124,7 @@ const sidebarCategories = computed<CatalogCategory[]>(() => {
 })
 
 const activeVitrinaTitle = computed<string>(() => {
-  if (isAllSelected.value) return 'Toda la Carta'
+  if (isAllSelected.value) return 'Catálogo Completo'
   if (selectedCategories.value.length === 1) {
     const match = sidebarCategories.value.find(c => c.id === selectedCategories.value[0])
     return match?.name || 'Selección'
@@ -204,50 +204,52 @@ useSeoMeta({
   <div
     class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 pt-4 sm:pt-6 pb-24 sm:pb-12 w-full relative overflow-x-clip"
   >
-    <!-- Fila 1: Título a la izquierda + Conteo y Switch Lista / Vitrina a la derecha -->
-    <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-brand-primary/10 pb-4 mb-5">
-      <CatalogHeader />
+    <!-- Encabezado Editorial Centrado Clásico -->
+    <CatalogHeader />
 
-      <div class="hidden lg:flex items-center gap-4 shrink-0">
-        <span v-if="!pending && !error" class="text-xs font-semibold text-brand-primary/80">
-          {{ filteredProducts.length }}
-          {{
-            filteredProducts.length === 1
-              ? "especialidad disponible"
-              : "especialidades disponibles"
-          }}
-        </span>
+    <!-- Barra de Conteo y Switch Lista / Vitrina (Tablet y Desktop >= sm) -->
+    <div class="hidden sm:flex items-center justify-between gap-4 border-b border-brand-primary/10 pb-3 mb-6">
+      <span v-if="!pending && !error" class="text-xs font-semibold text-brand-primary/80">
+        {{ filteredProducts.length }}
+        {{
+          filteredProducts.length === 1
+            ? "especialidad disponible"
+            : "especialidades disponibles"
+        }}
+      </span>
+      <span v-else class="text-xs font-semibold text-brand-primary/50">
+        Cargando especialidades...
+      </span>
 
-        <div
-          class="inline-flex items-center bg-surface border border-brand-primary/15 rounded-full p-0.5 shadow-soft-sm"
+      <div
+        class="inline-flex items-center bg-surface border border-brand-primary/15 rounded-full p-0.5 shadow-soft-sm"
+      >
+        <button
+          @click="viewMode = 'lista'"
+          type="button"
+          :class="[
+            'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer',
+            viewMode === 'lista'
+              ? 'bg-brand-primary text-white shadow-xs'
+              : 'text-brand-secondary/75 hover:text-brand-primary',
+          ]"
         >
-          <button
-            @click="viewMode = 'lista'"
-            type="button"
-            :class="[
-              'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer',
-              viewMode === 'lista'
-                ? 'bg-brand-primary text-white shadow-xs'
-                : 'text-brand-secondary/75 hover:text-brand-primary',
-            ]"
-          >
-            <Icon name="lucide:list" class="w-3.5 h-3.5" />
-            <span>Lista</span>
-          </button>
-          <button
-            @click="viewMode = 'vitrina'"
-            type="button"
-            :class="[
-              'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer',
-              viewMode === 'vitrina'
-                ? 'bg-brand-primary text-white shadow-xs'
-                : 'text-brand-secondary/75 hover:text-brand-primary',
-            ]"
-          >
-            <Icon name="lucide:layout-grid" class="w-3.5 h-3.5" />
-            <span>Vitrina</span>
-          </button>
-        </div>
+          <Icon name="lucide:list" class="w-3.5 h-3.5" />
+          <span>Lista</span>
+        </button>
+        <button
+          @click="viewMode = 'vitrina'"
+          type="button"
+          :class="[
+            'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer',
+            viewMode === 'vitrina'
+              ? 'bg-brand-primary text-white shadow-xs'
+              : 'text-brand-secondary/75 hover:text-brand-primary',
+          ]"
+        >
+          <Icon name="lucide:layout-grid" class="w-3.5 h-3.5" />
+          <span>Vitrina</span>
+        </button>
       </div>
     </div>
 
@@ -765,7 +767,7 @@ useSeoMeta({
         </Transition>
       </div>
 
-      <!-- MODO MÓVIL / TABLET (< lg siempre) -->
+      <!-- MODO MÓVIL Y TABLET (< lg): Respeta el switch Lista / Vitrina en Tablet (>= sm) y Carrusel en Móvil (< sm) -->
       <div class="block lg:hidden">
         <CatalogEmptyState
           v-if="filteredProducts.length === 0"
@@ -773,383 +775,143 @@ useSeoMeta({
           @reset="resetFilters"
         />
 
-        <!-- Estado: Catálogo Activo (Organizado por Secciones Dinámicas) -->
-        <div v-else class="space-y-6 sm:space-y-8">
-          <!-- CASO A: Categoría Específica Única Seleccionada (Vista Directa en Cuadrícula) -->
-          <div
-            v-if="!isAllSelected && selectedCategories.length === 1"
-            class="space-y-4 sm:space-y-6"
-          >
-            <div
-              class="flex items-center justify-between border-b border-brand-primary/10 pb-3"
-            >
-              <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                <div
-                  class="w-9 h-9 rounded-xl bg-brand-cream text-brand-primary flex items-center justify-center border border-brand-primary/15 shrink-0"
-                >
-                  <Icon
-                    :name="groupedSections?.[0]?.icon || 'lucide:cake'"
-                    class="w-5 h-5"
-                  />
-                </div>
-                <div>
-                  <h2
-                    class="font-playfair font-bold text-lg sm:text-2xl text-brand-secondary leading-tight truncate"
-                  >
-                    {{ groupedSections?.[0]?.name || "Selección" }}
-                  </h2>
-                  <span class="text-[11px] font-bold text-brand-primary/70">
-                    {{ filteredProducts.length }} postres disponibles
-                  </span>
-                </div>
-              </div>
-              <button
-                @click="setOnlyCategory('todos')"
-                type="button"
-                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-brand-primary/20 text-xs font-bold text-brand-secondary hover:bg-brand-cream transition-colors cursor-pointer shrink-0"
-              >
-                <Icon name="lucide:arrow-left" class="w-3.5 h-3.5" />
-                <span class="hidden sm:inline">Ver toda la carta</span>
-                <span class="sm:hidden">Todos</span>
-              </button>
-            </div>
-
-            <AnimatedGrid
-              :items="filteredProducts"
-              grid-class="grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4 md:gap-5"
-            >
-              <template #default="{ item: product }">
-                <CatalogProductCard
-                  :product="product"
-                  :image-url="getProductImage(product)"
-                  @add-to-cart="handleAddToCart"
-                  @view-detail="openProductDetail"
-                />
-              </template>
-            </AnimatedGrid>
-          </div>
-
-          <!-- CASO B: Vista 'Todos' o Selección Múltiple (Secciones con Carrusel en Mobile y Editorial Bento + Grid en Desktop) -->
-          <div v-else class="space-y-10 sm:space-y-14">
+        <Transition v-else name="view-mode-switch" mode="out-in">
+          <!-- TABLET (sm..md) en MODO LISTA: Lista agrupada a ancho completo (abre Modal al hacer clic) -->
+          <div v-if="viewMode === 'lista'" key="tablet-lista" class="hidden sm:block space-y-6">
             <section
-              v-for="(section, sectionIdx) in groupedSections"
-              :key="section.id"
-              class="space-y-4 sm:space-y-5"
+              v-for="section in groupedSections"
+              :key="`tablet-list-${section.id}`"
+              class="space-y-2.5"
             >
-              <!-- Encabezado de la Sección: amplio, holgado y con flecha circular minimalista -->
-              <div
-                class="flex items-center justify-between border-b border-brand-primary/10 pb-2.5"
-              >
-                <div class="flex items-center gap-2 sm:gap-2.5 min-w-0 pr-2">
-                  <div
-                    class="w-8 h-8 rounded-xl bg-brand-cream text-brand-primary flex items-center justify-center border border-brand-primary/15 shrink-0"
-                  >
-                    <Icon :name="section.icon" class="w-4 h-4" />
-                  </div>
-                  <h2
-                    class="font-playfair font-bold text-lg sm:text-2xl text-brand-secondary leading-tight truncate"
-                  >
-                    {{ section.name }}
-                  </h2>
-                  <span
-                    class="text-[10px] font-bold text-brand-primary bg-brand-cream/80 px-2 py-0.5 rounded-full border border-brand-primary/15 shrink-0"
-                  >
-                    {{ section.products.length }}
-                  </span>
-                </div>
-
-                <!-- Botón de acceso directo a la sección: "Ver todas" en desktop y botón circular compacto en mobile -->
-                <button
-                  v-if="section.id !== 'otras'"
-                  @click="setOnlyCategory(section.id)"
-                  type="button"
-                  class="w-7 h-7 sm:w-auto sm:px-3 sm:py-1.5 rounded-full bg-brand-cream/80 hover:bg-brand-primary hover:text-white text-brand-primary border border-brand-primary/15 flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0 active:scale-95 group shadow-soft-sm"
-                  :aria-label="`Ver todas en ${section.name}`"
-                  :title="`Ver todas en ${section.name}`"
-                >
-                  <span class="hidden sm:inline text-xs font-bold">Ver todas</span>
-                  <Icon
-                    name="lucide:arrow-right"
-                    class="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform"
-                  />
-                </button>
+              <div class="flex items-center justify-between border-b border-brand-primary/10 pb-1.5">
+                <h2 class="font-playfair font-bold text-xl text-brand-secondary truncate">
+                  {{ section.name }} ({{ section.products.length }})
+                </h2>
               </div>
 
-              <!-- Disposición Móvil: Carrusel Horizontal Calibrado (2 tarjetas completas simétricas + peek sutil de la 3ra en cualquier modelo) -->
-              <div
-                class="block sm:hidden -mx-4 px-4 overflow-x-auto flex gap-2.5 snap-x snap-mandatory scroll-px-4 hide-scrollbar pb-3 pt-1 touch-auto"
-              >
+              <div class="bg-surface rounded-2xl border border-brand-primary/12 divide-y divide-brand-primary/10 overflow-hidden shadow-soft-sm">
                 <div
                   v-for="product in section.products"
                   :key="product.id"
-                  class="w-[calc((100vw-70px)/2)] min-w-[140px] max-w-[200px] shrink-0 snap-start flex flex-col h-auto"
+                  @click="selectProductInList(product)"
+                  class="px-4 py-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-brand-cream/40 transition-colors"
                 >
-                  <CatalogProductCard
-                    :product="product"
-                    :image-url="getProductImage(product)"
-                    @add-to-cart="handleAddToCart"
-                    @view-detail="openProductDetail"
-                  />
-                </div>
-                <!-- Espaciador de cierre para conservar margen derecho al llegar al final -->
-                <div class="w-2 shrink-0" aria-hidden="true"></div>
-              </div>
-
-              <!-- Disposición Desktop / Tablet: Bento Editorial para la primera sección si tiene >= 3 productos -->
-              <div
-                v-if="sectionIdx === 0 && section.products.length >= 3"
-                class="hidden sm:block space-y-6"
-              >
-                <div
-                  class="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-stretch"
-                >
-                  <!-- Tarjeta Protagonista (Izquierda) -->
-                  <article
-                    v-if="section.products[0]"
-                    @click="openProductDetail(section.products[0])"
-                    class="lg:col-span-6 group bg-surface rounded-2xl sm:rounded-3xl overflow-hidden shadow-soft-sm hover:shadow-soft-lg transition-all duration-300 border border-brand-primary/10 flex flex-col cursor-pointer"
-                  >
-                    <div
-                      class="h-60 lg:flex-1 lg:min-h-[250px] w-full relative overflow-hidden bg-brand-cream/60"
-                    >
-                      <div
-                        v-if="section.products[0].stock <= 0"
-                        class="absolute top-3 right-3 z-20 bg-brand-secondary/90 backdrop-blur-sm text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase flex items-center gap-1 shadow-soft-sm"
-                      >
-                        <span
-                          class="w-1.5 h-1.5 rounded-full bg-amber-400"
-                        ></span>
-                        <span>Agotado</span>
-                      </div>
+                  <div class="flex items-center gap-3.5 min-w-0">
+                    <div class="w-11 h-11 rounded-xl overflow-hidden bg-brand-cream/60 border border-brand-primary/10 shrink-0 flex items-center justify-center">
                       <img
-                        v-if="getProductImage(section.products[0])"
-                        :src="getProductImage(section.products[0])"
-                        :alt="section.products[0].name"
+                        v-if="getProductImage(product)"
+                        :src="getProductImage(product)"
+                        :alt="product.name"
                         loading="lazy"
-                        class="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-700 ease-out"
+                        class="w-full h-full object-cover"
                       />
-                      <div
+                      <Icon
                         v-else
-                        class="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#FDFBF7] to-[#F5F1E1] p-6"
-                      >
-                        <div
-                          class="w-16 h-16 rounded-2xl bg-[#EFEAD4]/80 border border-brand-primary/15 flex items-center justify-center shadow-soft-sm"
-                        >
-                          <Icon
-                            :name="
-                              getProductIcon(
-                                section.products[0].name,
-                                section.products[0].category_id,
-                              )
-                            "
-                            class="w-8 h-8 text-brand-primary/80"
-                          />
-                        </div>
-                      </div>
+                        :name="getProductIcon(product.name, product.category_id)"
+                        class="w-5 h-5 text-brand-primary/75"
+                      />
                     </div>
-
-                    <div
-                      class="p-5 sm:p-6 flex flex-col justify-between gap-4 shrink-0 bg-surface"
-                    >
-                      <div>
-                        <span
-                          v-if="section.products[0].portions"
-                          class="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-brand-primary/80 block mb-1"
-                        >
-                          {{ section.products[0].portions }}
-                          {{
-                            section.products[0].portions === 1
-                              ? "porción aprox."
-                              : "porciones aprox."
-                          }}
-                        </span>
-                        <h3
-                          class="text-xl sm:text-2xl font-playfair font-bold text-brand-secondary group-hover:text-brand-primary transition-colors leading-snug"
-                        >
-                          {{ section.products[0].name }}
-                        </h3>
-                        <p
-                          v-if="section.products[0].description"
-                          class="text-xs sm:text-sm text-brand-secondary/75 mt-1.5 line-clamp-2 leading-relaxed"
-                        >
-                          {{ section.products[0].description }}
-                        </p>
-                      </div>
-
-                      <div
-                        class="flex items-center justify-between pt-3 border-t border-brand-primary/10"
-                      >
-                        <div class="flex items-baseline gap-1">
-                          <span
-                            class="text-xs font-bold text-brand-primary uppercase"
-                          >S/</span>
-                          <span
-                            class="text-lg sm:text-xl font-inter font-black text-brand-secondary"
-                          >
-                            {{ Number(section.products[0].price).toFixed(2) }}
-                          </span>
-                        </div>
-                        <button
-                          @click.stop="handleAddToCart(section.products[0])"
-                          type="button"
-                          :disabled="
-                            Number(section.products[0].price) <= 0 ||
-                              section.products[0].stock === 0
-                          "
-                          :class="[
-                            'h-9 px-4 rounded-full flex items-center justify-center gap-1.5 transition-all duration-300 shadow-soft-sm active:scale-95',
-                            Number(section.products[0].price) > 0 &&
-                              section.products[0].stock > 0
-                              ? 'bg-brand-primary text-white hover:bg-brand-secondary cursor-pointer'
-                              : 'bg-brand-cream/80 text-brand-primary/40 border border-brand-primary/10 cursor-not-allowed',
-                          ]"
-                        >
-                          <span class="text-xs font-bold">{{
-                            section.products[0].stock > 0 ? "Pedir" : "Agotado"
-                          }}</span>
-                          <Icon
-                            v-if="section.products[0].stock > 0"
-                            name="lucide:shopping-bag"
-                            class="w-3.5 h-3.5"
-                          />
-                        </button>
-                      </div>
+                    <div class="min-w-0">
+                      <p class="text-sm font-bold text-brand-secondary truncate">
+                        {{ product.name }}
+                      </p>
+                      <p class="text-[11px] text-brand-primary/75 truncate">
+                        {{ product.portions ? `${product.portions} porciones aprox.` : (product.shelf_life || 'Receta artesanal') }}
+                      </p>
                     </div>
-                  </article>
+                  </div>
 
-                  <!-- Dos Tarjetas Apiladas (Derecha, alturas sincronizadas) -->
-                  <div class="lg:col-span-6 grid grid-rows-2 gap-5 lg:gap-6">
-                    <article
-                      v-for="product in section.products.slice(1, 3)"
-                      :key="product.id"
-                      @click="openProductDetail(product)"
-                      class="group bg-surface rounded-2xl sm:rounded-3xl overflow-hidden shadow-soft-sm hover:shadow-soft-lg transition-all duration-300 border border-brand-primary/10 p-4 sm:p-5 flex items-center gap-4 sm:gap-5 cursor-pointer"
+                  <div class="flex items-center gap-3 shrink-0">
+                    <span class="text-sm font-inter font-black text-brand-secondary">
+                      S/ {{ Number(product.price).toFixed(2) }}
+                    </span>
+                    <button
+                      @click.stop="handleAddToCart(product)"
+                      type="button"
+                      :disabled="Number(product.price) <= 0 || product.stock === 0"
+                      :class="[
+                        'px-3 py-1.5 rounded-full text-xs font-bold transition-all active:scale-95',
+                        Number(product.price) > 0 && product.stock > 0
+                          ? 'bg-surface border border-brand-primary/25 text-brand-secondary hover:bg-brand-primary hover:text-white hover:border-brand-primary cursor-pointer'
+                          : 'bg-brand-cream/60 text-brand-primary/40 border border-brand-primary/10 cursor-not-allowed',
+                      ]"
                     >
-                      <div
-                        class="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl overflow-hidden bg-brand-cream/60 shrink-0 relative"
-                      >
-                        <img
-                          v-if="getProductImage(product)"
-                          :src="getProductImage(product)"
-                          :alt="product.name"
-                          loading="lazy"
-                          class="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-700 ease-out"
-                        />
-                        <div
-                          v-else
-                          class="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#FDFBF7] to-[#F5F1E1]"
-                        >
-                          <Icon
-                            :name="
-                              getProductIcon(product.name, product.category_id)
-                            "
-                            class="w-7 h-7 text-brand-primary/80"
-                          />
-                        </div>
-                      </div>
-
-                      <div
-                        class="flex-1 min-w-0 flex flex-col justify-between h-full py-0.5 gap-2"
-                      >
-                        <div>
-                          <span
-                            v-if="product.portions"
-                            class="text-[10px] font-bold uppercase tracking-wider text-brand-primary/75 block mb-0.5"
-                          >
-                            {{ product.portions }}
-                            {{
-                              product.portions === 1
-                                ? "porción aprox."
-                                : "porciones aprox."
-                            }}
-                          </span>
-                          <h3
-                            class="text-base sm:text-lg font-playfair font-bold text-brand-secondary group-hover:text-brand-primary transition-colors truncate"
-                          >
-                            {{ product.name }}
-                          </h3>
-                          <p
-                            v-if="product.description"
-                            class="text-xs text-brand-secondary/75 mt-1 line-clamp-2 leading-relaxed"
-                          >
-                            {{ product.description }}
-                          </p>
-                        </div>
-
-                        <div
-                          class="flex items-center justify-between pt-2 border-t border-brand-primary/10"
-                        >
-                          <div class="flex items-baseline gap-1">
-                            <span
-                              class="text-xs font-bold text-brand-primary uppercase"
-                            >S/</span>
-                            <span
-                              class="text-base sm:text-lg font-inter font-black text-brand-secondary"
-                            >
-                              {{ Number(product.price).toFixed(2) }}
-                            </span>
-                          </div>
-                          <button
-                            @click.stop="handleAddToCart(product)"
-                            type="button"
-                            :disabled="
-                              Number(product.price) <= 0 || product.stock === 0
-                            "
-                            :class="[
-                              'h-8 px-3.5 rounded-full flex items-center justify-center gap-1.5 transition-all duration-300 shadow-soft-sm active:scale-95 shrink-0',
-                              Number(product.price) > 0 && product.stock > 0
-                                ? 'bg-brand-primary text-white hover:bg-brand-secondary cursor-pointer'
-                                : 'bg-brand-cream/80 text-brand-primary/40 border border-brand-primary/10 cursor-not-allowed',
-                            ]"
-                          >
-                            <span class="text-xs font-bold">{{
-                              product.stock > 0 ? "Pedir" : "Agotado"
-                            }}</span>
-                            <Icon
-                              v-if="product.stock > 0"
-                              name="lucide:shopping-bag"
-                              class="w-3.5 h-3.5"
-                            />
-                          </button>
-                        </div>
-                      </div>
-                    </article>
+                      {{ product.stock > 0 ? '+ Añadir' : 'Agotado' }}
+                    </button>
                   </div>
                 </div>
-
-                <!-- Productos adicionales de la primera sección si tiene > 3 -->
-                <div
-                  v-if="section.products.length > 3"
-                  class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-5"
-                >
-                  <CatalogProductCard
-                    v-for="product in section.products.slice(3)"
-                    :key="product.id"
-                    :product="product"
-                    :image-url="getProductImage(product)"
-                    @add-to-cart="handleAddToCart"
-                    @view-detail="openProductDetail"
-                  />
-                </div>
-              </div>
-
-              <!-- Disposición Desktop / Tablet estándar para el resto de secciones -->
-              <div
-                v-else
-                class="hidden sm:grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5 md:gap-6"
-              >
-                <CatalogProductCard
-                  v-for="product in section.products"
-                  :key="product.id"
-                  :product="product"
-                  :image-url="getProductImage(product)"
-                  @add-to-cart="handleAddToCart"
-                  @view-detail="openProductDetail"
-                />
               </div>
             </section>
           </div>
-        </div>
+
+          <!-- TABLET (sm..md) en MODO VITRINA: Grid uniforme de 2-3 columnas + MÓVIL (< sm): Carrusel por sección -->
+          <div v-else key="tablet-vitrina" class="space-y-6 sm:space-y-8">
+            <!-- Tablet Grid Uniforme (>= sm y < lg) -->
+            <div class="hidden sm:block space-y-5">
+              <div class="flex items-baseline justify-between border-b border-brand-primary/10 pb-2.5">
+                <h2 class="font-playfair font-black text-2xl text-brand-secondary">
+                  {{ activeVitrinaTitle }}
+                </h2>
+                <span class="text-xs font-medium text-brand-primary/80">
+                  Mostrando {{ filteredProducts.length }} {{ filteredProducts.length === 1 ? 'receta' : 'recetas' }}
+                </span>
+              </div>
+
+              <AnimatedGrid
+                :items="filteredProducts"
+                grid-class="grid-cols-2 md:grid-cols-3 gap-4 md:gap-5"
+              >
+                <template #default="{ item: product }">
+                  <CatalogProductCard
+                    :product="product"
+                    :image-url="getProductImage(product)"
+                    @add-to-cart="handleAddToCart"
+                    @view-detail="openProductDetail"
+                  />
+                </template>
+              </AnimatedGrid>
+            </div>
+
+            <!-- Móvil (< sm): Secciones con Carrusel Horizontal Calibrado -->
+            <div class="block sm:hidden space-y-8">
+              <section
+                v-for="section in groupedSections"
+                :key="`mobile-${section.id}`"
+                class="space-y-3"
+              >
+                <div class="flex items-center justify-between border-b border-brand-primary/10 pb-2">
+                  <div class="flex items-center gap-2 min-w-0 pr-2">
+                    <div class="w-8 h-8 rounded-xl bg-brand-cream text-brand-primary flex items-center justify-center border border-brand-primary/15 shrink-0">
+                      <Icon :name="section.icon" class="w-4 h-4" />
+                    </div>
+                    <h2 class="font-playfair font-bold text-lg text-brand-secondary leading-tight truncate">
+                      {{ section.name }}
+                    </h2>
+                    <span class="text-[10px] font-bold text-brand-primary bg-brand-cream/80 px-2 py-0.5 rounded-full border border-brand-primary/15 shrink-0">
+                      {{ section.products.length }}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="-mx-4 px-4 overflow-x-auto flex gap-2.5 snap-x snap-mandatory scroll-px-4 hide-scrollbar pb-3 pt-1 touch-auto">
+                  <div
+                    v-for="product in section.products"
+                    :key="product.id"
+                    class="w-[calc((100vw-70px)/2)] min-w-[140px] max-w-[200px] shrink-0 snap-start flex flex-col h-auto"
+                  >
+                    <CatalogProductCard
+                      :product="product"
+                      :image-url="getProductImage(product)"
+                      @add-to-cart="handleAddToCart"
+                      @view-detail="openProductDetail"
+                    />
+                  </div>
+                  <div class="w-2 shrink-0" aria-hidden="true"></div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </Transition>
       </div>
 
       <!-- Modal de Detalle de Producto -->
