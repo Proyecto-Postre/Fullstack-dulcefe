@@ -7,7 +7,7 @@ import type {
   CatalogProduct,
   CatalogCategory,
 } from "~/types/catalog";
-import { useCatalog } from "~/composables/useCatalog";
+import { useCatalog, groupCatalogProducts, type CatalogProductGroup } from "~/composables/useCatalog";
 import CatalogHeader from "~/components/catalog/CatalogHeader.vue";
 import CatalogSearchFilter from "~/components/catalog/CatalogSearchFilter.vue";
 import CatalogProductCard from "~/components/catalog/CatalogProductCard.vue";
@@ -57,7 +57,8 @@ const {
   portionFilter,
   priceRangeFilter,
   filteredProducts,
-  groupedSections,
+  groupedProductList,
+  groupedProductSections,
   isAllSelected,
   toggleCategory,
   setOnlyCategory,
@@ -82,55 +83,82 @@ watch(
   },
 );
 
-// Modo de vista en desktop ('lista' Master-Detail vs 'vitrina' Bento/Grid)
+// Modo de vista en desktop ('lista' Master-Detail vs 'vitrina')
 const cartStore = useCartStore();
 const viewMode = ref<"lista" | "vitrina">("vitrina");
-const selectedListProductId = ref<number | null>(null);
+const selectedGroupKey = ref<string | null>(null);
+const selectedListVariantId = ref<number | null>(null);
 
 watch(
-  filteredProducts,
-  (list) => {
+  groupedProductList,
+  (groups) => {
     if (
-      list.length > 0 &&
-      !list.some((p) => p.id === selectedListProductId.value)
+      groups.length > 0 &&
+      !groups.some((g) => g.key === selectedGroupKey.value)
     ) {
-      selectedListProductId.value = list[0]?.id ?? null;
+      selectedGroupKey.value = groups[0]?.key ?? null;
+      selectedListVariantId.value = groups[0]?.primaryProduct.id ?? null;
     }
   },
   { immediate: true },
 );
 
-const selectedListProduct = computed<CatalogProduct | null>(() => {
+const selectedListGroup = computed<CatalogProductGroup | null>(() => {
   return (
-    filteredProducts.value.find((p) => p.id === selectedListProductId.value) ||
-    filteredProducts.value[0] ||
+    groupedProductList.value.find((g) => g.key === selectedGroupKey.value) ||
+    groupedProductList.value[0] ||
     null
   );
 });
 
-function selectProductInList(product: CatalogProduct) {
-  selectedListProductId.value = product.id;
+const selectedListProduct = computed<CatalogProduct | null>(() => {
+  const grp = selectedListGroup.value;
+  if (!grp) return null;
+  if (selectedListVariantId.value !== null) {
+    const found = grp.variants.find((v) => v.product.id === selectedListVariantId.value)?.product;
+    if (found) return found;
+  }
+  return grp.primaryProduct;
+});
+
+function selectGroupInList(group: CatalogProductGroup) {
+  selectedGroupKey.value = group.key;
+  selectedListVariantId.value = group.primaryProduct.id;
   if (typeof window !== "undefined" && window.innerWidth < 1024) {
-    openProductDetail(product);
+    openProductDetail(group.primaryProduct);
   }
 }
 
+const allGroupedProducts = computed<CatalogProductGroup[]>(() => {
+  return groupCatalogProducts(rawProducts.value);
+});
+
 function getCategoryCount(catId: string): number {
-  return rawProducts.value.filter(p => p.category_id === catId).length
+  return allGroupedProducts.value.filter(g => g.primaryProduct.category_id === catId).length;
 }
 
 const sidebarCategories = computed<CatalogCategory[]>(() => {
-  return (categories.value || []).filter(c => c.id !== 'todos')
-})
+  return (categories.value || []).filter(c => c.id !== 'todos');
+});
 
 const activeVitrinaTitle = computed<string>(() => {
-  if (isAllSelected.value) return 'Catálogo Completo'
+  if (isAllSelected.value) return 'Catálogo Completo';
   if (selectedCategories.value.length === 1) {
-    const match = sidebarCategories.value.find(c => c.id === selectedCategories.value[0])
-    return match?.name || 'Selección'
+    const match = sidebarCategories.value.find(c => c.id === selectedCategories.value[0]);
+    return match?.name || 'Selección';
   }
-  return `${selectedCategories.value.length} categorías seleccionadas`
-})
+  return `${selectedCategories.value.length} categorías seleccionadas`;
+});
+
+const selectedDetailGroup = computed<CatalogProductGroup | null>(() => {
+  if (!selectedProductForDetail.value) return null;
+  const targetId = selectedProductForDetail.value.id;
+  return (
+    allGroupedProducts.value.find((g) =>
+      g.variants.some((v) => v.product.id === targetId),
+    ) || null
+  );
+});
 
 // Estado del Modal de Detalle y sincronización de URL (?producto=ID)
 const selectedProductForDetail = ref<CatalogProduct | null>(null);
@@ -210,9 +238,9 @@ useSeoMeta({
     <!-- Barra de Conteo y Switch Lista / Vitrina (Tablet y Desktop >= sm) -->
     <div class="hidden sm:flex items-center justify-between gap-4 border-b border-brand-primary/10 pb-3 mb-6">
       <span v-if="!pending && !error" class="text-xs font-semibold text-brand-primary/80">
-        {{ filteredProducts.length }}
+        {{ groupedProductList.length }}
         {{
-          filteredProducts.length === 1
+          groupedProductList.length === 1
             ? "especialidad disponible"
             : "especialidades disponibles"
         }}
@@ -330,7 +358,7 @@ useSeoMeta({
             />
 
             <CatalogEmptyState
-              v-if="filteredProducts.length === 0"
+              v-if="groupedProductList.length === 0"
               :search-query="searchQuery"
               @reset="resetFilters"
             />
@@ -342,7 +370,7 @@ useSeoMeta({
               <!-- Columna Izquierda (7 cols): Lista Densa Agrupada por Secciones -->
               <div class="lg:col-span-7 space-y-6">
                 <section
-                  v-for="section in groupedSections"
+                  v-for="section in groupedProductSections"
                   :key="`list-${section.id}`"
                   class="space-y-2.5"
                 >
@@ -352,7 +380,7 @@ useSeoMeta({
                     <h2
                       class="font-playfair font-bold text-xl text-brand-secondary truncate"
                     >
-                      {{ section.name }} ({{ section.products.length }})
+                      {{ section.name }} ({{ section.groups.length }})
                     </h2>
                   </div>
 
@@ -360,12 +388,12 @@ useSeoMeta({
                     class="bg-surface rounded-2xl border border-brand-primary/12 divide-y divide-brand-primary/10 overflow-hidden shadow-soft-sm"
                   >
                     <div
-                      v-for="product in section.products"
-                      :key="product.id"
-                      @click="selectProductInList(product)"
+                      v-for="group in section.groups"
+                      :key="group.key"
+                      @click="selectGroupInList(group)"
                       :class="[
                         'px-4 py-3 flex items-center justify-between gap-3 cursor-pointer transition-colors',
-                        selectedListProduct?.id === product.id
+                        selectedListGroup?.key === group.key
                           ? 'bg-brand-cream/70 border-l-4 border-l-brand-primary'
                           : 'hover:bg-brand-cream/40',
                       ]"
@@ -375,15 +403,15 @@ useSeoMeta({
                           class="w-11 h-11 rounded-xl overflow-hidden bg-brand-cream/60 border border-brand-primary/10 shrink-0 flex items-center justify-center"
                         >
                           <img
-                            v-if="getProductImage(product)"
-                            :src="getProductImage(product)"
-                            :alt="product.name"
+                            v-if="getProductImage(group.primaryProduct)"
+                            :src="getProductImage(group.primaryProduct)"
+                            :alt="group.displayName"
                             loading="lazy"
                             class="w-full h-full object-cover"
                           />
                           <Icon
                             v-else
-                            :name="getProductIcon(product.name, product.category_id)"
+                            :name="getProductIcon(group.primaryProduct.name, group.primaryProduct.category_id)"
                             class="w-5 h-5 text-brand-primary/75"
                           />
                         </div>
@@ -392,10 +420,10 @@ useSeoMeta({
                             <p
                               class="text-sm font-bold text-brand-secondary truncate"
                             >
-                              {{ product.name }}
+                              {{ group.displayName }}
                             </p>
                             <span
-                              v-if="product.stock <= 0"
+                              v-if="group.primaryProduct.stock <= 0"
                               class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-brand-secondary/10 text-brand-secondary/70 shrink-0"
                             >
                               Agotado
@@ -403,9 +431,11 @@ useSeoMeta({
                           </div>
                           <p class="text-[11px] text-brand-primary/75 truncate">
                             {{
-                              product.portions
-                                ? `${product.portions} porciones aprox.`
-                                : product.shelf_life || "Receta artesanal"
+                              group.variants.length > 1
+                                ? group.variants.map(v => v.label).join(" · ")
+                                : (group.primaryProduct.portions
+                                  ? `${group.primaryProduct.portions} porciones aprox.`
+                                  : group.primaryProduct.shelf_life || "Receta artesanal")
                             }}
                           </p>
                         </div>
@@ -415,22 +445,22 @@ useSeoMeta({
                         <span
                           class="text-sm font-inter font-black text-brand-secondary"
                         >
-                          S/ {{ Number(product.price).toFixed(2) }}
+                          {{ group.variants.length > 1 ? "Desde " : "" }}S/ {{ Number(group.primaryProduct.price).toFixed(2) }}
                         </span>
                         <button
-                          @click.stop="handleAddToCart(product)"
+                          @click.stop="handleAddToCart(group.primaryProduct)"
                           type="button"
                           :disabled="
-                            Number(product.price) <= 0 || product.stock === 0
+                            Number(group.primaryProduct.price) <= 0 || group.primaryProduct.stock === 0
                           "
                           :class="[
                             'px-3 py-1.5 rounded-full text-xs font-bold transition-all active:scale-95',
-                            Number(product.price) > 0 && product.stock > 0
+                            Number(group.primaryProduct.price) > 0 && group.primaryProduct.stock > 0
                               ? 'bg-surface border border-brand-primary/25 text-brand-secondary hover:bg-brand-primary hover:text-white hover:border-brand-primary cursor-pointer'
                               : 'bg-brand-cream/60 text-brand-primary/40 border border-brand-primary/10 cursor-not-allowed',
                           ]"
                         >
-                          {{ product.stock > 0 ? "+ Añadir" : "Agotado" }}
+                          {{ group.primaryProduct.stock > 0 ? "+ Añadir" : "Agotado" }}
                         </button>
                       </div>
                     </div>
@@ -442,8 +472,8 @@ useSeoMeta({
               <aside class="lg:col-span-5 sticky top-24">
                 <Transition name="product-switch" mode="out-in">
                   <div
-                    v-if="selectedListProduct"
-                    :key="selectedListProduct.id"
+                    v-if="selectedListProduct && selectedListGroup"
+                    :key="selectedListGroup.key"
                     class="bg-surface rounded-3xl border border-brand-primary/15 shadow-soft-md overflow-hidden"
                   >
                     <div
@@ -490,7 +520,7 @@ useSeoMeta({
                           <h2
                             class="font-playfair font-bold text-2xl text-brand-secondary mt-0.5 leading-snug"
                           >
-                            {{ selectedListProduct.name }}
+                            {{ selectedListGroup.displayName }}
                           </h2>
                         </div>
                         <span
@@ -498,6 +528,29 @@ useSeoMeta({
                         >
                           S/ {{ Number(selectedListProduct.price).toFixed(2) }}
                         </span>
+                      </div>
+
+                      <!-- Selector de Presentación / Tamaño en Visor Derecho -->
+                      <div v-if="selectedListGroup.variants.length > 1" class="space-y-1.5">
+                        <span class="text-[10px] font-bold uppercase tracking-widest text-brand-primary/75 block">
+                          Presentación / Tamaño
+                        </span>
+                        <div class="flex flex-wrap gap-2">
+                          <button
+                            v-for="variant in selectedListGroup.variants"
+                            :key="variant.product.id"
+                            type="button"
+                            @click="selectedListVariantId = variant.product.id"
+                            :class="[
+                              'px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border',
+                              selectedListProduct.id === variant.product.id
+                                ? 'bg-brand-primary text-white border-brand-primary shadow-soft-sm'
+                                : 'bg-brand-cream/70 text-brand-secondary border-brand-primary/15 hover:border-brand-primary/40',
+                            ]"
+                          >
+                            {{ variant.label }} · S/ {{ Number(variant.product.price).toFixed(2) }}
+                          </button>
+                        </div>
                       </div>
 
                       <p
@@ -599,7 +652,7 @@ useSeoMeta({
                     :value="searchQuery"
                     @input="searchQuery = ($event.target as HTMLInputElement).value"
                     type="text"
-                    :placeholder="`Buscar en ${rawProducts.length} recetas...`"
+                    :placeholder="`Buscar en ${allGroupedProducts.length} especialidades...`"
                     class="w-full pl-9 pr-8 py-2 bg-brand-cream/60 border border-brand-primary/15 rounded-xl text-xs font-medium text-brand-secondary placeholder:text-brand-primary/50 focus:outline-none focus:border-brand-primary transition"
                   />
                   <button
@@ -631,7 +684,7 @@ useSeoMeta({
                   >
                     <span class="truncate">Toda la Carta</span>
                     <span :class="isAllSelected ? 'text-white/90' : 'text-brand-primary/70'">
-                      {{ rawProducts.length }}
+                      {{ allGroupedProducts.length }}
                     </span>
                   </button>
 
@@ -738,25 +791,27 @@ useSeoMeta({
                   {{ activeVitrinaTitle }}
                 </h2>
                 <span class="text-xs font-medium text-brand-primary/80">
-                  Mostrando {{ filteredProducts.length }} {{ filteredProducts.length === 1 ? 'receta' : 'recetas' }}
+                  Mostrando {{ groupedProductList.length }} {{ groupedProductList.length === 1 ? 'especialidad' : 'especialidades' }}
                 </span>
               </div>
 
               <CatalogEmptyState
-                v-if="filteredProducts.length === 0"
+                v-if="groupedProductList.length === 0"
                 :search-query="searchQuery"
                 @reset="resetFilters"
               />
 
               <AnimatedGrid
                 v-else
-                :items="filteredProducts"
+                :items="groupedProductList"
                 grid-class="grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5"
               >
-                <template #default="{ item: product }">
+                <template #default="{ item: group }">
                   <CatalogProductCard
-                    :product="product"
-                    :image-url="getProductImage(product)"
+                    :product="group.primaryProduct"
+                    :display-name="group.displayName"
+                    :variants="group.variants"
+                    :image-url="getProductImage(group.primaryProduct)"
                     @add-to-cart="handleAddToCart"
                     @view-detail="openProductDetail"
                   />
@@ -779,64 +834,68 @@ useSeoMeta({
           <!-- TABLET (sm..md) en MODO LISTA: Lista agrupada a ancho completo (abre Modal al hacer clic) -->
           <div v-if="viewMode === 'lista'" key="tablet-lista" class="hidden sm:block space-y-6">
             <section
-              v-for="section in groupedSections"
+              v-for="section in groupedProductSections"
               :key="`tablet-list-${section.id}`"
               class="space-y-2.5"
             >
               <div class="flex items-center justify-between border-b border-brand-primary/10 pb-1.5">
                 <h2 class="font-playfair font-bold text-xl text-brand-secondary truncate">
-                  {{ section.name }} ({{ section.products.length }})
+                  {{ section.name }} ({{ section.groups.length }})
                 </h2>
               </div>
 
               <div class="bg-surface rounded-2xl border border-brand-primary/12 divide-y divide-brand-primary/10 overflow-hidden shadow-soft-sm">
                 <div
-                  v-for="product in section.products"
-                  :key="product.id"
-                  @click="selectProductInList(product)"
+                  v-for="group in section.groups"
+                  :key="group.key"
+                  @click="selectGroupInList(group)"
                   class="px-4 py-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-brand-cream/40 transition-colors"
                 >
                   <div class="flex items-center gap-3.5 min-w-0">
                     <div class="w-11 h-11 rounded-xl overflow-hidden bg-brand-cream/60 border border-brand-primary/10 shrink-0 flex items-center justify-center">
                       <img
-                        v-if="getProductImage(product)"
-                        :src="getProductImage(product)"
-                        :alt="product.name"
+                        v-if="getProductImage(group.primaryProduct)"
+                        :src="getProductImage(group.primaryProduct)"
+                        :alt="group.displayName"
                         loading="lazy"
                         class="w-full h-full object-cover"
                       />
                       <Icon
                         v-else
-                        :name="getProductIcon(product.name, product.category_id)"
+                        :name="getProductIcon(group.primaryProduct.name, group.primaryProduct.category_id)"
                         class="w-5 h-5 text-brand-primary/75"
                       />
                     </div>
                     <div class="min-w-0">
                       <p class="text-sm font-bold text-brand-secondary truncate">
-                        {{ product.name }}
+                        {{ group.displayName }}
                       </p>
                       <p class="text-[11px] text-brand-primary/75 truncate">
-                        {{ product.portions ? `${product.portions} porciones aprox.` : (product.shelf_life || 'Receta artesanal') }}
+                        {{
+                          group.variants.length > 1
+                            ? group.variants.map(v => v.label).join(" · ")
+                            : (group.primaryProduct.portions ? `${group.primaryProduct.portions} porciones aprox.` : (group.primaryProduct.shelf_life || 'Receta artesanal'))
+                        }}
                       </p>
                     </div>
                   </div>
 
                   <div class="flex items-center gap-3 shrink-0">
                     <span class="text-sm font-inter font-black text-brand-secondary">
-                      S/ {{ Number(product.price).toFixed(2) }}
+                      {{ group.variants.length > 1 ? "Desde " : "" }}S/ {{ Number(group.primaryProduct.price).toFixed(2) }}
                     </span>
                     <button
-                      @click.stop="handleAddToCart(product)"
+                      @click.stop="handleAddToCart(group.primaryProduct)"
                       type="button"
-                      :disabled="Number(product.price) <= 0 || product.stock === 0"
+                      :disabled="Number(group.primaryProduct.price) <= 0 || group.primaryProduct.stock === 0"
                       :class="[
                         'px-3 py-1.5 rounded-full text-xs font-bold transition-all active:scale-95',
-                        Number(product.price) > 0 && product.stock > 0
+                        Number(group.primaryProduct.price) > 0 && group.primaryProduct.stock > 0
                           ? 'bg-surface border border-brand-primary/25 text-brand-secondary hover:bg-brand-primary hover:text-white hover:border-brand-primary cursor-pointer'
                           : 'bg-brand-cream/60 text-brand-primary/40 border border-brand-primary/10 cursor-not-allowed',
                       ]"
                     >
-                      {{ product.stock > 0 ? '+ Añadir' : 'Agotado' }}
+                      {{ group.primaryProduct.stock > 0 ? '+ Añadir' : 'Agotado' }}
                     </button>
                   </div>
                 </div>
@@ -853,18 +912,20 @@ useSeoMeta({
                   {{ activeVitrinaTitle }}
                 </h2>
                 <span class="text-xs font-medium text-brand-primary/80">
-                  Mostrando {{ filteredProducts.length }} {{ filteredProducts.length === 1 ? 'receta' : 'recetas' }}
+                  Mostrando {{ groupedProductList.length }} {{ groupedProductList.length === 1 ? 'especialidad' : 'especialidades' }}
                 </span>
               </div>
 
               <AnimatedGrid
-                :items="filteredProducts"
+                :items="groupedProductList"
                 grid-class="grid-cols-2 md:grid-cols-3 gap-4 md:gap-5"
               >
-                <template #default="{ item: product }">
+                <template #default="{ item: group }">
                   <CatalogProductCard
-                    :product="product"
-                    :image-url="getProductImage(product)"
+                    :product="group.primaryProduct"
+                    :display-name="group.displayName"
+                    :variants="group.variants"
+                    :image-url="getProductImage(group.primaryProduct)"
                     @add-to-cart="handleAddToCart"
                     @view-detail="openProductDetail"
                   />
@@ -875,7 +936,7 @@ useSeoMeta({
             <!-- Móvil (< sm): Secciones con Carrusel Horizontal Calibrado -->
             <div class="block sm:hidden space-y-8">
               <section
-                v-for="section in groupedSections"
+                v-for="section in groupedProductSections"
                 :key="`mobile-${section.id}`"
                 class="space-y-3"
               >
@@ -888,20 +949,22 @@ useSeoMeta({
                       {{ section.name }}
                     </h2>
                     <span class="text-[10px] font-bold text-brand-primary bg-brand-cream/80 px-2 py-0.5 rounded-full border border-brand-primary/15 shrink-0">
-                      {{ section.products.length }}
+                      {{ section.groups.length }}
                     </span>
                   </div>
                 </div>
 
                 <div class="-mx-4 px-4 overflow-x-auto flex gap-2.5 snap-x snap-mandatory scroll-px-4 hide-scrollbar pb-3 pt-1 touch-auto">
                   <div
-                    v-for="product in section.products"
-                    :key="product.id"
+                    v-for="group in section.groups"
+                    :key="group.key"
                     class="w-[calc((100vw-70px)/2)] min-w-[140px] max-w-[200px] shrink-0 snap-start flex flex-col h-auto"
                   >
                     <CatalogProductCard
-                      :product="product"
-                      :image-url="getProductImage(product)"
+                      :product="group.primaryProduct"
+                      :display-name="group.displayName"
+                      :variants="group.variants"
+                      :image-url="getProductImage(group.primaryProduct)"
                       @add-to-cart="handleAddToCart"
                       @view-detail="openProductDetail"
                     />
@@ -917,6 +980,8 @@ useSeoMeta({
       <!-- Modal de Detalle de Producto -->
       <ProductDetailModal
         :product="selectedProductForDetail"
+        :display-name="selectedDetailGroup?.displayName"
+        :variants="selectedDetailGroup?.variants"
         :is-open="isDetailModalOpen"
         :image-url="
           selectedProductForDetail

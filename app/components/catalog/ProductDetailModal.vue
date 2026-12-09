@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import type { CatalogProduct } from '~/types/catalog'
+import type { CatalogProductVariant } from '~/composables/useCatalog'
 import { toast } from 'vue-sonner'
 
 const props = defineProps<{
   product: CatalogProduct | null
   isOpen: boolean
   imageUrl: string
+  displayName?: string
+  variants?: CatalogProductVariant[]
 }>()
 
 const emit = defineEmits<{
@@ -15,7 +18,22 @@ const emit = defineEmits<{
 }>()
 
 const quantity = ref(1)
+const selectedVariantId = ref<number | null>(null)
 const isCopied = ref(false)
+
+const activeProduct = computed<CatalogProduct | null>(() => {
+  if (props.variants && props.variants.length > 0 && selectedVariantId.value !== null) {
+    return props.variants.find(v => v.product.id === selectedVariantId.value)?.product || props.product
+  }
+  return props.product
+})
+
+const activeImageUrl = computed<string>(() => {
+  if (activeProduct.value?.image_url && activeProduct.value.image_url.trim() !== '') {
+    return activeProduct.value.image_url
+  }
+  return props.imageUrl
+})
 
 // Gesto táctil nativo tipo iOS/Android Bottom Sheet (1:1 en tiempo real)
 const dragOffsetY = ref(0)
@@ -27,6 +45,7 @@ let startY = 0
 watch(() => [props.isOpen, props.product?.id], ([open]) => {
   if (open) {
     quantity.value = 1
+    selectedVariantId.value = props.product?.id ?? null
     isCopied.value = false
     dragOffsetY.value = 0
     isDragging.value = false
@@ -196,17 +215,17 @@ onBeforeUnmount(() => {
 })
 
 const maxStock = computed(() => {
-  if (!props.product) return 0
-  const stock = Number(props.product.stock)
+  if (!activeProduct.value) return 0
+  const stock = Number(activeProduct.value.stock)
   return isNaN(stock) ? 99 : Math.max(0, stock)
 })
 
 const isAvailable = computed(() => {
-  return props.product && maxStock.value > 0 && Number(props.product.price) > 0
+  return activeProduct.value && maxStock.value > 0 && Number(activeProduct.value.price) > 0
 })
 
 function increment() {
-  if (!props.product) return
+  if (!activeProduct.value) return
   if (quantity.value < maxStock.value) {
     quantity.value++
   } else {
@@ -223,23 +242,23 @@ function decrement() {
 }
 
 function handleAdd() {
-  if (!props.product || !isAvailable.value) return
-  emit('addToCart', props.product, quantity.value)
+  if (!activeProduct.value || !isAvailable.value) return
+  emit('addToCart', activeProduct.value, quantity.value)
   quantity.value = 1
   emit('close')
 }
 
 async function copyProductShareLink() {
-  if (!props.product || typeof window === 'undefined') return
+  if (!activeProduct.value || typeof window === 'undefined') return
   const url = new URL(window.location.origin + '/menu')
-  url.searchParams.set('producto', String(props.product.id))
+  url.searchParams.set('producto', String(activeProduct.value.id))
   const shareUrl = url.toString()
 
   if (typeof navigator !== 'undefined' && navigator.share) {
     try {
       await navigator.share({
-        title: `${props.product.name} — Dulce Fe`,
-        text: `¡Mira este delicioso postre en Dulce Fe! ${props.product.name}`,
+        title: `${activeProduct.value.name} — Dulce Fe`,
+        text: `¡Mira este delicioso postre en Dulce Fe! ${activeProduct.value.name}`,
         url: shareUrl
       })
       return
@@ -263,7 +282,7 @@ async function copyProductShareLink() {
     }
     isCopied.value = true
     toast.success('¡Enlace copiado al portapapeles!', {
-      description: `Listo para compartir ${props.product.name}`
+      description: `Listo para compartir ${activeProduct.value.name}`
     })
     setTimeout(() => {
       isCopied.value = false
@@ -336,9 +355,9 @@ async function copyProductShareLink() {
           <!-- Imagen del Producto -->
           <div class="w-full md:w-1/2 h-56 sm:h-72 md:h-auto relative bg-brand-cream/50 overflow-hidden shrink-0 flex items-center justify-center">
             <img 
-              v-if="imageUrl && imageUrl.trim() !== ''"
-              :src="imageUrl" 
-              :alt="product.name" 
+              v-if="activeImageUrl && activeImageUrl.trim() !== ''"
+              :src="activeImageUrl" 
+              :alt="displayName || activeProduct?.name || product.name" 
               class="w-full h-full object-cover"
             />
             <div 
@@ -346,7 +365,7 @@ async function copyProductShareLink() {
               class="w-full h-full min-h-[14rem] flex flex-col items-center justify-center bg-gradient-to-br from-[#FDFBF7] to-[#F5F1E1] p-6 text-center select-none"
             >
               <div class="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl bg-[#EFEAD4]/80 border border-brand-primary/15 flex items-center justify-center shadow-soft-sm">
-                <Icon :name="getProductIcon(product.name, product.category_id)" class="w-10 h-10 sm:w-12 sm:h-12 text-brand-primary/80" />
+                <Icon :name="getProductIcon((activeProduct || product).name, (activeProduct || product).category_id)" class="w-10 h-10 sm:w-12 sm:h-12 text-brand-primary/80" />
               </div>
               <span class="text-xs font-semibold text-brand-secondary/60 mt-3.5 font-serif italic tracking-wide">
                 Dulce Fe Atelier
@@ -372,22 +391,45 @@ async function copyProductShareLink() {
               </div>
 
               <h2 class="text-2xl sm:text-3xl font-playfair font-black text-brand-secondary mb-3 leading-tight">
-                {{ product.name }}
+                {{ displayName || (activeProduct || product).name }}
               </h2>
 
+              <!-- Selector de Presentación / Tamaño dentro del Modal -->
+              <div v-if="variants && variants.length > 1" class="mb-4 space-y-1.5">
+                <span class="text-[10px] font-bold uppercase tracking-widest text-brand-primary/75 block">
+                  Presentación / Tamaño
+                </span>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    v-for="variant in variants"
+                    :key="variant.product.id"
+                    type="button"
+                    @click="selectedVariantId = variant.product.id"
+                    :class="[
+                      'px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border',
+                      (activeProduct || product).id === variant.product.id
+                        ? 'bg-brand-primary text-white border-brand-primary shadow-soft-sm'
+                        : 'bg-brand-cream/70 text-brand-secondary border-brand-primary/15 hover:border-brand-primary/40'
+                    ]"
+                  >
+                    {{ variant.label }} · S/ {{ Number(variant.product.price).toFixed(2) }}
+                  </button>
+                </div>
+              </div>
+
               <p class="text-sm text-brand-secondary/85 leading-relaxed font-medium mb-6">
-                {{ product.description || 'Elaborado con masa fresca e insumos seleccionados bajo rigurosos estándares de repostería fina. Ideal para celebraciones especiales y compartir momentos dulces.' }}
+                {{ (activeProduct || product).description || 'Elaborado con masa fresca e insumos seleccionados bajo rigurosos estándares de repostería fina. Ideal para celebraciones especiales y compartir momentos dulces.' }}
               </p>
 
               <!-- Características Clave del Atelier -->
               <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-6 text-xs font-semibold text-brand-secondary/85">
                 <div class="flex items-center gap-2 p-2.5 rounded-xl bg-brand-cream/60 border border-brand-primary/10">
                   <Icon name="lucide:clock" class="w-4 h-4 text-brand-primary shrink-0" />
-                  <span class="truncate">Consumo: {{ product.shelf_life || '3-4 días' }}</span>
+                  <span class="truncate">Consumo: {{ (activeProduct || product).shelf_life || '3-4 días' }}</span>
                 </div>
-                <div v-if="product.portions" class="flex items-center gap-2 p-2.5 rounded-xl bg-brand-cream/60 border border-brand-primary/10">
+                <div v-if="(activeProduct || product).portions" class="flex items-center gap-2 p-2.5 rounded-xl bg-brand-cream/60 border border-brand-primary/10">
                   <Icon name="lucide:users" class="w-4 h-4 text-brand-primary shrink-0" />
-                  <span class="truncate">{{ product.portions }} {{ product.portions === 1 ? 'porción aprox.' : 'porciones aprox.' }}</span>
+                  <span class="truncate">{{ (activeProduct || product).portions }} {{ (activeProduct || product).portions === 1 ? 'porción aprox.' : 'porciones aprox.' }}</span>
                 </div>
                 <div class="flex items-center gap-2 p-2.5 rounded-xl bg-brand-cream/60 border border-brand-primary/10" :class="{ 'col-span-2 sm:col-span-1': !product.portions }">
                   <Icon name="lucide:shield-check" class="w-4 h-4 text-brand-primary shrink-0" />
@@ -442,7 +484,7 @@ async function copyProductShareLink() {
                   class="flex-1 py-3.5 px-6 rounded-full bg-brand-primary hover:bg-brand-secondary text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-soft-sm hover:shadow-soft-md transition-all active:scale-95 cursor-pointer disabled:bg-brand-cream/80 disabled:text-brand-primary/40 disabled:cursor-not-allowed"
                 >
                   <Icon name="lucide:shopping-bag" class="w-4 h-4" />
-                  <span>{{ isAvailable ? `Agregar (S/ ${(Number(product.price) * quantity).toFixed(2)})` : 'Agotado por hoy' }}</span>
+                  <span>{{ isAvailable ? `Agregar (S/ ${(Number((activeProduct || product).price) * quantity).toFixed(2)})` : 'Agotado por hoy' }}</span>
                 </button>
               </div>
             </div>

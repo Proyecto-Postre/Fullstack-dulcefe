@@ -14,6 +14,8 @@ export interface CreateProductInput {
   category_id?: string | null
   shelf_life?: string | null
   portions?: number | null
+  parent_product_id?: number | null
+  variant_label?: string | null
 }
 
 export interface UpdateProductInput {
@@ -26,6 +28,8 @@ export interface UpdateProductInput {
   category_id?: string | null
   shelf_life?: string | null
   portions?: number | null
+  parent_product_id?: number | null
+  variant_label?: string | null
 }
 
 export interface CreateCategoryInput {
@@ -68,6 +72,12 @@ export class CatalogService {
     }
     if (dto.portions !== undefined) {
       insertPayload.portions = dto.portions !== null && !isNaN(Number(dto.portions)) ? Number(dto.portions) : null
+    }
+    if (dto.parent_product_id !== undefined) {
+      insertPayload.parent_product_id = dto.parent_product_id !== null && !isNaN(Number(dto.parent_product_id)) ? Number(dto.parent_product_id) : null
+    }
+    if (dto.variant_label !== undefined) {
+      insertPayload.variant_label = dto.variant_label ? dto.variant_label.trim() : null
     }
 
     const { data, error } = await supabase
@@ -123,6 +133,12 @@ export class CatalogService {
     }
     if (dto.portions !== undefined) {
       updatePayload.portions = dto.portions !== null && !isNaN(Number(dto.portions)) ? Number(dto.portions) : null
+    }
+    if (dto.parent_product_id !== undefined) {
+      updatePayload.parent_product_id = dto.parent_product_id !== null && !isNaN(Number(dto.parent_product_id)) ? Number(dto.parent_product_id) : null
+    }
+    if (dto.variant_label !== undefined) {
+      updatePayload.variant_label = dto.variant_label ? dto.variant_label.trim() : null
     }
 
     const { data, error } = await supabase
