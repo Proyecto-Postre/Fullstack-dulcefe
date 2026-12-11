@@ -19,6 +19,11 @@ on:
           - auto
           - production
           - development
+      repair_reverted:
+        description: 'Optional space-separated orphan remote migration versions to mark reverted'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: supabase-migrations-${{ github.ref }}
@@ -46,9 +51,11 @@ jobs:
           TARGET="${{ inputs.target_env }}"
           if [ "$TARGET" = "production" ] || ([ "$TARGET" != "development" ] && [ "${{ github.ref_name }}" = "main" ]); then
             echo "Target environment: PRODUCTION"
+            IS_PROD="true"
             DB_URL="${{ secrets.SUPABASE_DB_URL_PROD || secrets.SUPABASE_DB_URL }}"
           else
             echo "Target environment: DEVELOPMENT"
+            IS_PROD="false"
             DB_URL="${{ secrets.SUPABASE_DB_URL_DEV || secrets.SUPABASE_DB_URL }}"
           fi
 
@@ -58,20 +65,46 @@ jobs:
             echo "INSTRUCCION DE CONFIGURACION EN GITHUB:"
             echo "1. Ve a GitHub -> Settings -> Secrets and variables -> Actions"
             echo "2. Crea el secreto 'SUPABASE_DB_URL_DEV' (para dev) o 'SUPABASE_DB_URL_PROD' (para main)"
-            echo "3. Pega la URI de conexion directa de PostgreSQL (Session Mode, puerto 5432)"
-            echo "   Ejemplo: postgresql://postgres:[PASSWORD]@db.[PROJECT-REF].supabase.co:5432/postgres"
+            echo "3. Pega la URI del Connection Pooler de PostgreSQL (Session Mode, puerto 5432)"
+            echo "   Ejemplo: postgresql://postgres.[PROJECT-REF]:[PASSWORD]@aws-0-sa-east-1.pooler.supabase.com:5432/postgres"
             echo "====================================================================================="
             exit 1
           fi
 
           echo "::add-mask::$DB_URL"
           echo "db_url=$DB_URL" >> "$GITHUB_OUTPUT"
+          echo "is_prod=$IS_PROD" >> "$GITHUB_OUTPUT"
 
       - name: Run Migrations (supabase db push)
         shell: bash
         env:
           SUPABASE_YES: "true"
+          DB_URL: "${{ steps.db_env.outputs.db_url }}"
+          IS_PROD: "${{ steps.db_env.outputs.is_prod }}"
+          REPAIR_REVERTED: "${{ inputs.repair_reverted }}"
         run: |
-          supabase db push --yes --include-all --db-url "${{ steps.db_env.outputs.db_url }}"
+          if [ -n "$REPAIR_REVERTED" ]; then
+            echo "Repairing explicit orphan migration versions: $REPAIR_REVERTED"
+            # shellcheck disable=SC2086
+            supabase migration repair --status reverted $REPAIR_REVERTED --db-url "$DB_URL"
+          fi
 
+          set +e
+          PUSH_OUT=$(supabase db push --yes --include-all --db-url "$DB_URL" 2>&1)
+          PUSH_CODE=$?
+          set -e
+          echo "$PUSH_OUT"
 
+          if [ "$PUSH_CODE" -ne 0 ]; then
+            if [ "$IS_PROD" = "false" ] && echo "$PUSH_OUT" | grep -q "Remote migration versions not found in local migrations directory"; then
+              ORPHANS=$(echo "$PUSH_OUT" | grep -oE 'migration repair --status reverted [0-9 ]+' | sed 's/migration repair --status reverted //' | xargs)
+              if [ -n "$ORPHANS" ]; then
+                echo "::warning title=Auto-Repair DEV History::Reparando versiones remotas huerfanas en DEV ($ORPHANS) no registradas en supabase/migrations/."
+                # shellcheck disable=SC2086
+                supabase migration repair --status reverted $ORPHANS --db-url "$DB_URL"
+                supabase db push --yes --include-all --db-url "$DB_URL"
+                exit 0
+              fi
+            fi
+            exit "$PUSH_CODE"
+          fi
