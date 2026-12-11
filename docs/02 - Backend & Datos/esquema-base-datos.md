@@ -10,7 +10,7 @@ relacionado:
   - "[[sql/README]]"
   - "[[fase-6-producto-kds-informe-ejecucion]]"
   - "[[refinamiento-ui-auth-checkout-kds-informe]]"
-ultima_actualizacion: 2026-09-15
+ultima_actualizacion: 2026-12-11
 ---
 
 # 🗄️ Esquema de Base de Datos — Dulce Fe ERP & E-Commerce
@@ -66,11 +66,15 @@ erDiagram
     PRODUCTS {
         bigint id PK
         string category_id FK "Nullable: Enlace a categories"
+        bigint parent_product_id FK "Nullable: Producto padre para agrupar variantes"
+        string variant_label "Etiqueta de presentacion (ej. Caja x25, Caja x50)"
         string name "Nombre del postre/torta"
         decimal price "Precio de venta al publico (S/)"
         int stock "Unidades terminadas disponibles"
-        string image_url "Bucket storage products"
+        string image_url "Bucket storage product_images"
         text description "Notas de autor e ingredientes finos"
+        string shelf_life "Recomendacion de conservacion artesanal"
+        int portions "Porciones sugeridas por presentacion"
         boolean is_featured "Exhibicion en Vitrina de Portada"
         timestamp created_at
     }
@@ -182,10 +186,12 @@ Permite categorizar la vitrina desde base de datos según [[refinamiento-ui-auth
 * **`name`** (`VARCHAR(200)`, NOT NULL): Título comercial (ej. *Torta Tres Leches Clásica*).
 * **`price`** (`NUMERIC(10, 2)`, NOT NULL): Precio final de venta al cliente en Soles (S/).
 * **`stock`** (`INT`, DEFAULT 0): Stock físico disponible para entrega inmediata.
-* **`image_url`** (`TEXT`): Enlace público de la imagen alojada en el bucket `products` de Supabase Storage.
+* **`image_url`** (`TEXT`): Enlace público de la imagen alojada en el bucket `product_images` (carpeta `catalog/` para fotos oficiales del catálogo) de Supabase Storage.
 * **`description`** (`TEXT`, NULLABLE): Notas de autor, descripción sensorial e insumos seleccionados (máx 400 caracteres recomendados).
 * **`shelf_life`** (`TEXT DEFAULT '3-4 días'`): Recomendación de consumo óptimo visible para el cliente (ej. *3-4 días, 1-2 días en frío*).
 * **`portions`** (`INT`, NULLABLE): Cantidad aproximada de porciones sugeridas que rinde el postre (ej. 1, 6, 8, 10, 12, 16).
+* **`parent_product_id`** (`BIGINT REFERENCES products(id) ON DELETE SET NULL`, NULLABLE): Enlace autorreferencial al producto padre para agrupar presentaciones (ej. `Caja x25`, `Caja x50`, `Caja x100`) en una sola tarjeta de catálogo manteniendo cada `product_id` independiente para recetas, empaques, kárdex y KDS. Indexado mediante `idx_products_parent_product_id`.
+* **`variant_label`** (`VARCHAR(80)`, NULLABLE): Etiqueta corta visible en el selector de presentaciones del menú y modal de detalle (ej. `Caja x25`, `Caja x50`, `Caja x100`).
 * **`is_featured`** (`BOOLEAN DEFAULT false`, NOT NULL): Flag para exhibición prioritaria en la sección de Vitrina Destacada de la portada.
 * **`created_at`** (`TIMESTAMPTZ`, DEFAULT now())
 

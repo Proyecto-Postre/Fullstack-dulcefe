@@ -33,6 +33,7 @@
 | **17** | [`20261103150000_seed_catalog_and_materials.sql`](file:///c:/Users/PRUEBA/Documents/Visual%20Proyects/Fullstack-dulcefe/supabase/migrations/20261103150000_seed_catalog_and_materials.sql) | Catálogo / Insumos | Sincronización oficial del catálogo comercial de 51 productos de Notion, 5 categorías y 34 materias primas con precios reales. |
 | **18** | [`20261104151000_sync_dev_calibrated_catalog_and_materials.sql`](file:///c:/Users/PRUEBA/Documents/Visual%20Proyects/Fullstack-dulcefe/supabase/migrations/20261104151000_sync_dev_calibrated_catalog_and_materials.sql) | Calibración DEV | Sincronización de calibraciones finales realizadas en DEV (nombres de empanaditas, alfajores, vasos 12 oz y precios de insumos carne molida/pan pullman). |
 | **19** | [`20261104160000_seed_initial_inventory_movements_balance.sql`](file:///c:/Users/PRUEBA/Documents/Visual%20Proyects/Fullstack-dulcefe/supabase/migrations/20261104160000_seed_initial_inventory_movements_balance.sql) | Auditoría / Almacén | Asiento contable de apertura en `inventory_movements` para el stock inicial de materias primas calibradas. |
+| **20** | [`20261209172000_add_product_variants_grouping.sql`](file:///c:/Users/PRUEBA/Documents/Visual%20Proyects/Fullstack-dulcefe/supabase/migrations/20261209172000_add_product_variants_grouping.sql) | Catálogo / Variantes | Columnas `parent_product_id` (FK autorreferencial) y `variant_label` en `products`, índice parcial `idx_products_parent_product_id` y backfill idempotente para presentaciones (`Caja x25`, `Caja x50`, `Caja x100`). |
 
 ---
 

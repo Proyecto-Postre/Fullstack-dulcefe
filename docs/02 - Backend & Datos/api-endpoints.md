@@ -12,7 +12,7 @@ relacionado:
   - "[[ADR-004-motor-escandallos-exportacion-exceljs]]"
   - "[[ADR-005-payment-gateways]]"
   - "[[ADR-008-recipe-versioning]]"
-ultima_actualizacion: 2026-11-06
+ultima_actualizacion: 2026-12-11
 ---
 
 # ⚡ Catálogo Maestro de Endpoints API — Backend Nitro
@@ -40,13 +40,18 @@ Este documento centraliza todas las rutas oficiales del backend en `server/api/`
 
 ---
 
-## 🏷️ 2. Módulo: Categorías de Vitrina (`/api/categories`)
+## 🏷️ 2. Módulo: Categorías de Vitrina (`/api/categories` y `/api/admin/categories`)
 * [[GET-api-categories|GET /api/categories]] — 🌐 Listado público de categorías activas para filtros dinámicos en vitrina.
+* [[GET-api-admin-categories|GET /api/admin/categories]] — 🔒 Listado administrativo completo de categorías ordenadas por `sort_order` (Solo Admin).
+* [[POST-api-admin-categories|POST /api/admin/categories]] — 🔒 Creación de nueva categoría de catálogo (Solo Admin).
+* [[PUT-api-admin-categories-id|PUT /api/admin/categories/:id]] — 🔒 Actualización de nombre, icono, orden o visibilidad de categoría (Solo Admin).
+* [[DELETE-api-admin-categories-id|DELETE /api/admin/categories/:id]] — 🔒 Eliminación controlada de categoría (Solo Admin).
 
 ---
 
-## 👤 3. Módulo: Autenticación & Perfil (`/api/auth`)
+## 👤 3. Módulo: Autenticación & Perfil (`/api/auth` y `/api/profile`)
 * [[GET-api-auth-profile|GET /api/auth/profile]] — 👤 Consulta del perfil autenticado en `public.profiles` con normalización de ID/sub.
+* [[GET-api-profile-orders|GET /api/profile/orders]] — 👤 Historial de pedidos del cliente autenticado con auto-vinculación de órdenes de invitado por teléfono.
 
 ---
 
@@ -82,7 +87,7 @@ Alimenta el cerebro financiero de escandallos ([[formulas-costeo]]).
 
 ## 📍 8. Módulo: Seguimiento de Invitados (`/api/orders/track`)
 * [[GET-api-orders-track-token|GET /api/orders/track/:token]] — 🌐 Consulta pública de estado de pedido en tiempo real mediante token HMAC-SHA256, con anonimización y protección de datos según Ley 29733 ([[ADR-002-guest-order-tracking]]).
-* `GET /api/orders/track/:token/stream` — 🌐 Transmisión continua Server-Sent Events (SSE) en tiempo real con `createEventStream`, eliminando el polling periódico y notificando cambios de estado inmediatamente ([[patron-tiempo-real-sse]]).
+* [[GET-api-orders-track-token-stream|GET /api/orders/track/:token/stream]] — 🌐 Transmisión continua Server-Sent Events (SSE) en tiempo real con `createEventStream`, eliminando el polling periódico y notificando cambios de estado inmediatamente ([[patron-tiempo-real-sse]]).
 
 ---
 
