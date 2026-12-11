@@ -60,6 +60,10 @@ Para que el pipeline de GitHub Actions (`.github/workflows/database-migrations.y
 > 
 > Si la contraseña de la base de datos contiene caracteres especiales (`#`, `@`, `%`, etc.), deben estar codificados en formato URL percent-encoding (ej. `#` -> `%23`, `@` -> `%40`).
 
+> [!WARNING]
+> **Prevención de Rate Limit en GitHub Actions (`supabase/setup-cli`):**
+> Nunca usar `version: latest` sin autenticación en `supabase/setup-cli@v1`, ya que consulta la API de GitHub Releases sin token desde IPs compartidas de runners y falla con `Error: Failed to resolve latest Supabase CLI release: rate limit exceeded`. En `.github/workflows/database-migrations.yml` debe mantenerse siempre una **versión fijada explícitamente** (sin resolución `latest`) junto con `GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}` en `env:`. Si un job previo falló por este motivo, basta con corregir/fijar la versión o re-ejecutar el workflow manualmente (**Actions -> Supabase Database Migrations -> Run workflow**) indicando `target_env: development` o `production`.
+
 > [!IMPORTANT]
 > **Seguridad y Cero Fallbacks:** En `nuxt.config.ts` se han erradicado los fallbacks quemados con credenciales de producción para evitar filtraciones y conexiones accidentales a bases de datos de clientes reales. Toda variable debe provenir de las *Environment Variables* de Vercel en la nube o del `.env` local en desarrollo. Para inicializar una base de datos de desarrollo o staging idéntica a producción, ejecute el script consolidado [`supabase/init_dev_database.sql`](file:///c:/Users/PRUEBA/Documents/Visual%20Proyects/Fullstack-dulcefe/supabase/init_dev_database.sql).
 

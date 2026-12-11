@@ -12,6 +12,9 @@
   - `docs/Dashboard.md` (Índice de la arquitectura y estado del proyecto).
 
 ## 3. Calidad y Cero Regresiones
-- Mantener la suite de 274 pruebas pasando limpia (`npm test`).
+- Mantener la suite de pruebas pasando limpia (`npm test`, 306 pruebas actuales).
 - Todo commit debe pasar validación de `npm run lint`, `npm run typecheck` y compilar con `npm run build`.
 - Cero emojis en archivos de código, respuestas técnicas y commits.
+
+## 4. Cuenta GitHub de Proyecto (MCP)
+- Para todas las operaciones de GitHub en este repositorio (Pull Requests, reviews, issues, ramas), usar siempre el servidor MCP `github-jafeth-mv` (cuenta `Jafeth-MV`), nunca `github-mcp-server` (`Jafeth-Anka`).
