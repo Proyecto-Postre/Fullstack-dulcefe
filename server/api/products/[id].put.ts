@@ -13,12 +13,12 @@ export default defineEventHandler(async (event) => {
   }
 
   const body = await readBody(event)
-  const { name, price, stock, image_url, description, is_featured, category_id, shelf_life, portions } = body || {}
+  const { name, price, stock, image_url, description, is_featured, category_id, shelf_life, portions, parent_product_id, variant_label } = body || {}
 
   const data = await CatalogService.updateProduct(
     event,
     Number(id),
-    { name, price, stock, image_url, description, is_featured, category_id, shelf_life, portions },
+    { name, price, stock, image_url, description, is_featured, category_id, shelf_life, portions, parent_product_id, variant_label },
     requestId
   )
 
@@ -27,4 +27,4 @@ export default defineEventHandler(async (event) => {
     message: 'Producto actualizado correctamente en Dulce Fe',
     data: [data]
   }
-})
+})

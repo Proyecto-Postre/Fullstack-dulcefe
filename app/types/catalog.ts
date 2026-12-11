@@ -13,6 +13,8 @@ export interface CatalogProduct {
   category_id?: string | null
   shelf_life?: string | null
   portions?: number | null
+  parent_product_id?: number | null
+  variant_label?: string | null
   created_at?: string
   updated_at?: string
 }
@@ -42,6 +44,8 @@ export interface ProductFormData {
   category_id?: string | null
   shelf_life?: string | null
   portions?: number | string | null
+  parent_product_id?: number | string | null
+  variant_label?: string | null
 }
 
 export interface ProductUploadResponse {

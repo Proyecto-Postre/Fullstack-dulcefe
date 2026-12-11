@@ -63,6 +63,15 @@ Para que el pipeline de GitHub Actions (`.github/workflows/database-migrations.y
 > [!IMPORTANT]
 > **Seguridad y Cero Fallbacks:** En `nuxt.config.ts` se han erradicado los fallbacks quemados con credenciales de producción para evitar filtraciones y conexiones accidentales a bases de datos de clientes reales. Toda variable debe provenir de las *Environment Variables* de Vercel en la nube o del `.env` local en desarrollo. Para inicializar una base de datos de desarrollo o staging idéntica a producción, ejecute el script consolidado [`supabase/init_dev_database.sql`](file:///c:/Users/PRUEBA/Documents/Visual%20Proyects/Fullstack-dulcefe/supabase/init_dev_database.sql).
 
+### 1.3 Buckets de Almacenamiento en Supabase Storage
+
+Los entornos **DEV** (`vsqmstoiexuqndunorio.supabase.co`) y **PROD** (`rklxfrwzuwjvnfcdhmei.supabase.co`) requieren paridad en los siguientes buckets de Supabase Storage:
+
+| Bucket | Visibilidad | Uso Principal | Convención de Rutas | Políticas RLS Recomendadas |
+|---|---|---|---|---|
+| `product_images` | Público (`public = true`) | Imágenes del catálogo comercial (`products.image_url`) y cargas desde `POST /api/products/upload` | `catalog/<slug>.jpg` (catálogo curado) y `<uuid>.<ext>` (subidas desde panel admin) | Escritura (`INSERT` / `UPDATE` / `DELETE`) restringida a administradores (`is_admin()`). No requiere política `SELECT` abierta en `storage.objects` porque la lectura pública por URL funciona de forma nativa al ser bucket público (una política `SELECT` amplia solo activa el aviso de listado completo de archivos). |
+| `payment-receipts` | Público (`public = true`) | Comprobantes de pago Yape/Plin subidos desde checkout (`orders.payment_receipt_url`) | Gestionado por `POST /api/checkout/upload-receipt` | Definidas en migraciones `20260907000003` y `20260921000001`. |
+
 ---
 
 ## 2. Protocolo de Rotación de Credenciales (Zero-Downtime Key Rollover)

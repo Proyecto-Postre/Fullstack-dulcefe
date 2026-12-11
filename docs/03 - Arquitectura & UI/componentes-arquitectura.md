@@ -36,11 +36,13 @@ En Nuxt 4, la carpeta `app/layouts/` define los contenedores estructurales de la
 
 En Nuxt 4, la carpeta `app/pages/` determina el enrutamiento. Nuestro objetivo arquitectónico es que las "Pages" no contengan cascarón visual duplicado, sino que actúen como "Orquestadores" o "Controladores de Interfaz".
 
-### `app/pages/admin/index.vue`
-Este es el panel principal de administración del sistema. Su responsabilidad se limita estrictamente a:
-1. **Gestión de Layout y Navegación**: Usa `layout: 'admin'` y `middleware: 'admin-only'`, renderizando el menú lateral (Sidebar) y manteniendo el estado de la pestaña activa (`currentTab`).
-2. **Distribución de Estado**: Mantiene variables globales compartidas entre módulos, por ejemplo `activeProductForRecipe`. Si el usuario hace clic en "Ir a receta" en la pestaña de Productos, este orquestador cambia la vista a `recipes` y le pasa ese objeto por medio de `props`.
-3. **Carga Condicional (Lazy Loading / v-if)**: Evita renderizar todo el DOM de golpe usando `v-if="currentTab === 'products'"` para montar solo el componente de módulo que el usuario necesita en ese instante, mejorando el rendimiento.
+### `app/pages/admin/index.vue`, `app/pages/admin/pedidos.vue` y `app/pages/admin/kds.vue`
+- **`app/pages/admin/index.vue`:** Panel principal de administración del sistema. Usa `layout: 'admin'` y `middleware: 'admin-only'`, renderiza el menú lateral (Sidebar) con pestaña activa sincronizada en `?tab=...`, distribuye estado entre módulos (`activeProductForRecipe`) y aplica carga condicional (`v-if`) por pestaña.
+- **`app/pages/admin/pedidos.vue`:** Subruta puente de pedidos administrativos alineada con el patrón `patron-enrutamiento-panel-admin-tabs-vs-rutas.md` para accesos directos o bookmarks sin romper la navegación por pestañas.
+- **`app/pages/admin/kds.vue`:** Pantalla táctil dedicada de cocina (Kitchen Display System) protegida por `middleware: 'admin-only'`, conectada a `GET /api/admin/kds/orders` con semáforos de urgencia, agregación de lotes de horneado y avance rápido de comandas.
+
+### `app/pages/faq.vue` y `app/components/ui/FaqAccordion.vue`
+- Página pública de Preguntas Frecuentes sobre pedidos anticipados, conservación artesanal, modalidades de entrega (delivery y punto de encuentro) y pagos Yape/Plin, renderizada mediante el componente atómico accesible `FaqAccordion.vue`.
 
 ---
 
@@ -61,9 +63,10 @@ Los componentes que viven en `app/components/admin/` son "Componentes Inteligent
 - **Responsabilidad**: Gestión del ciclo de vida de órdenes en tiempo real con columnas kanban y vista tabular.
 - **Acciones Operativas**: Transiciones de estado (`pending` -> `processing` -> `ready` -> `completed` / `cancelled`), quiebre atómico de insumos, verificación de pagos en 1-click y apertura de modales de detalle.
 
-### `AdminProductsTab.vue` (Vitrina Comercial)
-- **Responsabilidad**: CRUD completo de productos finales que se venden al público (ej. "Torta de Chocolate").
-- **Flujo de Datos**: Se conecta a la API `/api/products` para listar, crear, editar y eliminar.
+### `AdminProductsTab.vue` y `ProductModal.vue` (Vitrina Comercial)
+- **Responsabilidad**: CRUD completo de productos finales que se venden al público (ej. "Torta de Chocolate", "Mini Alfajores Clásicos").
+- **Flujo de Datos**: Se conecta a la API `/api/products` para listar, crear, editar y eliminar, y a `/api/products/upload` para cargar fotos al bucket público `product_images` en Supabase Storage.
+- **Variantes de Presentación**: `ProductModal.vue` permite vincular un producto como variante de un producto padre (`parent_product_id`) y definir su etiqueta corta (`variant_label`, ej. `Caja x25`, `Caja x50`, `Caja x100`), preservando cada `product_id` independiente para recetas, empaques, kárdex y KDS.
 - **Interacción con otros módulos**: Emite eventos (`@view-recipe`) hacia el Orquestador (`index.vue`) cuando un administrador desea configurar el escandallo de un producto.
 
 ### `AdminMaterialsTab.vue` (Almacén de Insumos)
@@ -118,11 +121,18 @@ Estos componentes son agnósticos a la lógica de negocio. Son piezas de Lego re
 
 ## 5. Módulo de Catálogo & Checkout (`app/components/catalog/` y `app/components/checkout/`)
 
-### `CatalogSearchFilter.vue`
-- Barra de búsqueda de vitrina con debounce y píldoras de categorías dinámicas leídas desde Supabase. Contenedor con `hide-scrollbar` y desplazamiento táctil horizontal suave.
+### `app/pages/menu.vue` y `useCatalog.ts`
+- Orquesta la vitrina editorial del catálogo con búsqueda reactiva, filtros combinables por categoría, rango de porciones y presupuesto, y agrupación automática de variantes de presentación (`groupCatalogProducts` y `groupedProductSections`).
+- Agrupa presentaciones mediante `parent_product_id` (o patrón de nombre en fallback) y ordena variantes por precio ascendente sin duplicar tarjetas en el menú.
+
+### `CatalogHeader.vue` y `CatalogSearchFilter.vue`
+- Cabecera editorial de la carta y barra de búsqueda de vitrina con debounce y píldoras de categorías dinámicas leídas desde Supabase. Contenedor con `hide-scrollbar` y desplazamiento táctil horizontal suave.
 
 ### `CatalogProductCard.vue`
-- Tarjeta de postre con precio formateado en moneda peruana, indicador visual de stock disponible, botón táctil de agregar a carrito y apertura de modal con imagen ampliada.
+- Tarjeta de postre con selector interactivo de presentaciones/variantes (`Caja x25`, `Caja x50`, `Caja x100`), actualización dinámica de precio en moneda peruana e indicador visual de stock disponible, botón táctil de agregar a carrito y apertura del modal de detalle.
+
+### `ProductDetailModal.vue`
+- Modal de detalle ampliado del producto con fotografía 4:3, notas de autor, conservación (`shelf_life`), selector de presentación/variante con cambio de precio en vivo, control de cantidad y acción directa al carrito.
 
 ### `CheckoutCustomerForm.vue`
 - Formulario de datos de cliente con validación estricta de teléfono celular Perú (9 dígitos, prefijo `+51` con bandera SVG oficial y contador `x/9`).

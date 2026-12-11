@@ -18,6 +18,92 @@ export interface CatalogSection {
   products: CatalogProduct[]
 }
 
+export interface CatalogProductVariant {
+  label: string
+  product: CatalogProduct
+}
+
+export interface CatalogProductGroup {
+  id: string
+  key: string
+  displayName: string
+  primaryProduct: CatalogProduct
+  variants: CatalogProductVariant[]
+}
+
+const VARIANT_NAME_REGEX = /^(.+?)\s+\((Caja\s+x\d+|x\d+|\d+\s*(?:porc\.?|porciones))\)$/i
+
+export function extractVariantParts(name: string): { baseName: string; label: string | null } {
+  const trimmed = (name || '').trim()
+  const match = trimmed.match(VARIANT_NAME_REGEX)
+  if (!match || !match[1] || !match[2]) {
+    return { baseName: trimmed, label: null }
+  }
+  return { baseName: match[1].trim(), label: match[2].trim() }
+}
+
+export function groupCatalogProducts(products: CatalogProduct[]): CatalogProductGroup[] {
+  if (!Array.isArray(products) || products.length === 0) return []
+
+  const hasExplicitParent = new Set<number>()
+  for (const p of products) {
+    if (p.parent_product_id) {
+      hasExplicitParent.add(Number(p.parent_product_id))
+    }
+  }
+
+  const groupMap = new Map<string, { displayName: string; items: Array<{ label: string; product: CatalogProduct }> }>()
+  const orderedKeys: string[] = []
+
+  for (const product of products) {
+    if (!product || !product.name) continue
+    const parsed = extractVariantParts(product.name)
+    let groupKey: string
+    let displayName: string
+    let variantLabel: string
+
+    if (product.parent_product_id) {
+      groupKey = `parent:${product.parent_product_id}`
+      displayName = parsed.baseName
+      variantLabel = product.variant_label?.trim() || parsed.label || `${product.portions || 1} u.`
+    } else if (hasExplicitParent.has(product.id)) {
+      groupKey = `parent:${product.id}`
+      displayName = parsed.baseName
+      variantLabel = product.variant_label?.trim() || parsed.label || `${product.portions || 1} u.`
+    } else if (parsed.label) {
+      groupKey = `name:${normalizeCatalogText(parsed.baseName)}:${product.category_id || ''}`
+      displayName = parsed.baseName
+      variantLabel = product.variant_label?.trim() || parsed.label
+    } else {
+      groupKey = `single:${product.id}`
+      displayName = product.name
+      variantLabel = product.variant_label?.trim() || (product.portions ? `${product.portions} porc.` : 'Estándar')
+    }
+
+    if (!groupMap.has(groupKey)) {
+      groupMap.set(groupKey, { displayName, items: [] })
+      orderedKeys.push(groupKey)
+    }
+
+    groupMap.get(groupKey)!.items.push({ label: variantLabel, product })
+  }
+
+  return orderedKeys.map((key) => {
+    const entry = groupMap.get(key)!
+    const sorted = [...entry.items].sort((a, b) => Number(a.product.price) - Number(b.product.price))
+    const primary = sorted[0]!.product
+    const finalName = sorted.length > 1 ? entry.displayName : primary.name
+
+    return {
+      id: key,
+      key,
+      displayName: finalName,
+      primaryProduct: primary,
+      variants: sorted
+    }
+  })
+}
+
 export function matchProductCategory(product: CatalogProduct, categoryId: string): boolean {
   if (!product) return false
   const pCat = String((product as { category_id?: string | number }).category_id || '')
@@ -227,6 +313,64 @@ export function useCatalog(
     return sections
   })
 
+  const groupedProductList = computed<CatalogProductGroup[]>(() => {
+    return groupCatalogProducts(filteredProducts.value || [])
+  })
+
+  const groupedProductSections = computed(() => {
+    const groups = groupedProductList.value
+    if (groups.length === 0) return []
+
+    const catsList = rawCategories?.value || []
+    const result: Array<{ id: string; name: string; icon: string; groups: CatalogProductGroup[] }> = []
+    const assignedKeys = new Set<string>()
+
+    if (selectedCategories.value.length === 1 && selectedCategories.value[0] !== 'todos') {
+      const singleId = selectedCategories.value[0] || 'todos'
+      const activeCat = catsList.find(c => c.id === singleId)
+      return [{
+        id: singleId,
+        name: activeCat?.name || 'Selección',
+        icon: activeCat?.icon || 'lucide:sparkles',
+        groups
+      }]
+    }
+
+    const visibleCats = isAllSelected.value
+      ? catsList
+      : catsList.filter(c => selectedCategories.value.includes(c.id))
+
+    for (const cat of visibleCats) {
+      const catGroups = groups.filter(g => {
+        const matches = matchProductCategory(g.primaryProduct, cat.id)
+        if (matches) assignedKeys.add(g.key)
+        return matches
+      })
+      if (catGroups.length > 0) {
+        result.push({
+          id: cat.id,
+          name: cat.name,
+          icon: cat.icon || 'lucide:sparkles',
+          groups: catGroups
+        })
+      }
+    }
+
+    if (isAllSelected.value || selectedCategories.value.includes('otras')) {
+      const unassigned = groups.filter(g => !assignedKeys.has(g.key))
+      if (unassigned.length > 0) {
+        result.push({
+          id: 'otras',
+          name: 'Otras Creaciones del Taller',
+          icon: 'lucide:sparkles',
+          groups: unassigned
+        })
+      }
+    }
+
+    return result
+  })
+
   function handleAddToCart(product: CatalogProduct, quantity: number = 1): void {
     const qty = Math.max(1, quantity)
     for (let i = 0; i < qty; i++) {
@@ -260,6 +404,8 @@ export function useCatalog(
     priceRangeFilter,
     filteredProducts,
     groupedSections,
+    groupedProductList,
+    groupedProductSections,
     isAllSelected,
     toggleCategory,
     setOnlyCategory,

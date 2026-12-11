@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, computed, onMounted, onBeforeUnmount } from 'vue'
-import type { ProductRow, ProductUploadResponse, CatalogCategory } from '~/types/catalog'
+import type { ProductRow, ProductUploadResponse, CatalogCategory, CatalogProduct } from '~/types/catalog'
 import UiCustomSelect, { type SelectOption } from '~/components/ui/CustomSelect.vue'
 
 const props = defineProps<{
@@ -13,11 +13,43 @@ const emit = defineEmits<{
   (e: 'saved', product: ProductRow, isNew: boolean): void
 }>()
 
-// Carga reactiva de categorías disponibles
+// Carga reactiva de categorías y productos disponibles para agrupar variantes
 const { data: categoriesResponse } = await useFetch<{ success: boolean; data: CatalogCategory[] }>('/api/categories', {
   default: () => ({ success: true, data: [] })
 })
+const { data: productsListResponse } = await useFetch<{ success: boolean; data: CatalogProduct[] }>('/api/products', {
+  default: () => ({ success: true, data: [] })
+})
 const availableCategories = computed<CatalogCategory[]>(() => categoriesResponse.value?.data || [])
+const availableProducts = computed<CatalogProduct[]>(() => productsListResponse.value?.data || [])
+
+const parentProductOptions = computed<SelectOption[]>(() => [
+  { label: 'Producto independiente (Principal)', value: '' },
+  ...availableProducts.value
+    .filter(p => String(p.id) !== String(newProduct.value.id) && !p.parent_product_id)
+    .map(p => ({
+      label: p.name,
+      value: String(p.id),
+      sublabel: `S/ ${Number(p.price).toFixed(2)}${p.portions ? ` · ${p.portions} porc.` : ''}`
+    }))
+])
+
+const selectedParentProduct = computed<CatalogProduct | null>(() => {
+  if (!newProduct.value.parent_product_id) return null
+  return availableProducts.value.find(p => String(p.id) === String(newProduct.value.parent_product_id)) || null
+})
+
+function calculateProportionalPrice(): void {
+  const parent = selectedParentProduct.value
+  if (!parent) return
+  const basePortions = Number(parent.portions || 1)
+  const currentPortions = Number(newProduct.value.portions || 0)
+  if (basePortions > 0 && currentPortions > 0) {
+    newProduct.value.price = (Number(parent.price) * (currentPortions / basePortions)).toFixed(2)
+  } else {
+    newProduct.value.price = Number(parent.price).toFixed(2)
+  }
+}
 
 const categoryOptions = computed<SelectOption[]>(() => [
   { label: '(Sin categoría asignada)', value: '' },
@@ -38,7 +70,9 @@ const newProduct = ref<{
   shelf_life: string
   portions: number | string
   is_featured: boolean
-}>({ id: '', name: '', price: '', stock: '', image_url: '', category_id: '', description: '', shelf_life: '', portions: '', is_featured: false })
+  parent_product_id: string
+  variant_label: string
+}>({ id: '', name: '', price: '', stock: '', image_url: '', category_id: '', description: '', shelf_life: '', portions: '', is_featured: false, parent_product_id: '', variant_label: '' })
 
 const isSubmitting = ref(false)
 const errorMessage = ref('')
@@ -59,11 +93,13 @@ watch(() => props.show, (newVal) => {
         description: (props.productToEdit as unknown as { description?: string | null }).description || '',
         shelf_life: (props.productToEdit as unknown as { shelf_life?: string | null }).shelf_life || '',
         portions: (props.productToEdit as unknown as { portions?: number | null }).portions ?? '',
-        is_featured: Boolean((props.productToEdit as unknown as { is_featured?: boolean | null }).is_featured)
+        is_featured: Boolean((props.productToEdit as unknown as { is_featured?: boolean | null }).is_featured),
+        parent_product_id: (props.productToEdit as unknown as { parent_product_id?: number | null }).parent_product_id ? String((props.productToEdit as unknown as { parent_product_id?: number | null }).parent_product_id) : '',
+        variant_label: (props.productToEdit as unknown as { variant_label?: string | null }).variant_label || ''
       }
       previewUrl.value = props.productToEdit.image_url || null
     } else {
-      newProduct.value = { id: '', name: '', price: '', stock: '', image_url: '', category_id: '', description: '', shelf_life: '', portions: '', is_featured: false }
+      newProduct.value = { id: '', name: '', price: '', stock: '', image_url: '', category_id: '', description: '', shelf_life: '', portions: '', is_featured: false, parent_product_id: '', variant_label: '' }
       previewUrl.value = null
     }
     errorMessage.value = ''
@@ -154,7 +190,9 @@ async function saveProduct(): Promise<void> {
         description: newProduct.value.description?.trim() || null,
         shelf_life: newProduct.value.shelf_life?.trim() || null,
         portions: newProduct.value.portions !== '' && !isNaN(Number(newProduct.value.portions)) ? Number(newProduct.value.portions) : null,
-        is_featured: Boolean(newProduct.value.is_featured)
+        is_featured: Boolean(newProduct.value.is_featured),
+        ...(newProduct.value.parent_product_id ? { parent_product_id: Number(newProduct.value.parent_product_id) } : {}),
+        ...(newProduct.value.variant_label.trim() ? { variant_label: newProduct.value.variant_label.trim() } : {})
       }
     })
     
@@ -315,12 +353,49 @@ async function saveProduct(): Promise<void> {
               <!-- Precio & Stock -->
               <div class="grid grid-cols-2 gap-4">
                 <div>
-                  <label class="block text-[10px] font-bold text-[#4A5D23] uppercase tracking-widest mb-1.5">Precio (S/)</label>
+                  <div class="flex items-center justify-between mb-1.5">
+                    <label class="block text-[10px] font-bold text-[#4A5D23] uppercase tracking-widest">Precio (S/)</label>
+                    <button
+                      v-if="selectedParentProduct"
+                      type="button"
+                      @click="calculateProportionalPrice"
+                      class="text-[10px] font-bold text-[#4A5D23] underline hover:text-[#2A321B] cursor-pointer"
+                    >
+                      Calcular proporcional
+                    </button>
+                  </div>
                   <input v-model="newProduct.price" type="number" step="0.01" min="0" placeholder="0.00" class="w-full bg-[#F4F1E1]/30 border border-[#4A5D23]/20 rounded-xl px-4 py-2.5 text-sm font-bold text-[#2A321B] focus:outline-none focus:border-[#4A5D23] transition-colors" />
                 </div>
                 <div>
                   <label class="block text-[10px] font-bold text-[#4A5D23] uppercase tracking-widest mb-1.5">Stock</label>
                   <input v-model="newProduct.stock" type="number" min="0" placeholder="0" class="w-full bg-[#F4F1E1]/30 border border-[#4A5D23]/20 rounded-xl px-4 py-2.5 text-sm font-bold text-[#2A321B] focus:outline-none focus:border-[#4A5D23] transition-colors" />
+                </div>
+              </div>
+
+              <!-- Agrupación de Presentación / Variante en Menú -->
+              <div class="bg-[#F4F1E1]/35 border border-[#4A5D23]/15 rounded-2xl p-4 space-y-3">
+                <div>
+                  <label class="block text-[10px] font-bold text-[#4A5D23] uppercase tracking-widest mb-1.5">Agrupar como variante de (Opcional)</label>
+                  <UiCustomSelect
+                    :options="parentProductOptions"
+                    :modelValue="newProduct.parent_product_id || ''"
+                    size="sm"
+                    placeholder="Producto independiente (Principal)"
+                    bgClass="bg-white"
+                    @update:model-value="newProduct.parent_product_id = String($event || '')"
+                  />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-bold text-[#4A5D23] uppercase tracking-widest mb-1.5">Etiqueta de Presentación (Opcional)</label>
+                  <input
+                    v-model="newProduct.variant_label"
+                    type="text"
+                    placeholder="Ej. Caja x25, Caja x50, 12 porciones"
+                    class="w-full bg-white border border-[#4A5D23]/20 rounded-xl px-3.5 py-2 text-xs font-bold text-[#2A321B] focus:outline-none focus:border-[#4A5D23] transition-colors"
+                  />
+                  <p class="text-[10px] text-[#4A5D23]/70 font-medium mt-1">
+                    Si pertenece a un producto principal, aparecerá como botón seleccionable dentro de su tarjeta.
+                  </p>
                 </div>
               </div>
 

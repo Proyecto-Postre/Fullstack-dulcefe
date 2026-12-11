@@ -83,7 +83,7 @@ El proyecto organiza sus componentes siguiendo una Clean Architecture adaptada a
 En lugar de saturar las vistas `.vue` con lógica reactiva de decenas de líneas, extraemos la lógica de estado en **Composables especializados y desacoplados** dentro de `app/composables/`:
 
 #### Módulos de Tienda Pública:
-* **`useCatalog()` (`app/composables/useCatalog.ts`):** Gestiona la consulta reactiva de postres, lectura de categorías dinámicas (`/api/categories`), filtrado por categoría y búsqueda en tiempo real con debounce.
+* **`useCatalog()` (`app/composables/useCatalog.ts`):** Gestiona la consulta reactiva de postres, lectura de categorías dinámicas (`/api/categories`), filtrado por categoría, porciones y presupuesto, búsqueda en tiempo real y agrupación de variantes de presentación (`groupCatalogProducts`, `groupedProductSections`).
 * **`useCheckout()` (`app/composables/useCheckout.ts`):** Orquesta el flujo de checkout transaccional, cálculo estricto de céntimos, validaciones de teléfono móvil Perú, generación de llaves de idempotencia y enlace seguro de WhatsApp.
 * **`useProfileOrders()` (`app/composables/useProfileOrders.ts`):** Carga y pagina el historial de compras del cliente autenticado conectando con Supabase de forma segura sin exponer credenciales.
 * **`useConfetti()` (`app/composables/useConfetti.ts`):** Micro-interacción visual de celebración al confirmar una orden con éxito.
@@ -93,6 +93,7 @@ En lugar de saturar las vistas `.vue` con lógica reactiva de decenas de líneas
 * **`useAdminOrders()` (`app/composables/admin/useAdminOrders.ts`):** Controla el tablero Kanban de pedidos, transiciones de estado (`pending` -> `processing` -> `ready` -> `completed`), confirmación de vouchers de pago en 1-click y emisión de eventos auditables.
 * **`useAdminMaterials()` (`app/composables/admin/useAdminMaterials.ts`):** Administra el inventario de materias primas, cálculo de costo unitario base (S/ por gramo/ml), kardex de movimientos y altas/bajas en almacén.
 * **`useAdminRecipes()` (`app/composables/admin/useAdminRecipes.ts`):** Motor financiero de escandallos. Calcula en tiempo real el costo de ingredientes, costos fijos (CIF: mano de obra, luz, empaque), margen comercial y descarga de reportes vivos en Excel (`.xlsx`).
+* **`useAdminBatchRecipes()` (`app/composables/admin/useAdminBatchRecipes.ts`):** Orquesta el módulo de Tandas Maestras y Rendimientos (`base_recipes`, `recipe_yields`), cálculo de costos por pieza, mapeo de productos y descargo rápido de mermas (`POST /api/admin/batch-recipes/quick-deduction`).
 
 ### 3.3. Strategy Pattern (Motor de Personalización de Tortas)
 Para calcular el precio dinámico de una torta personalizada en el E-Commerce según la combinación de opciones (tamaño, bizcocho, relleno, cubierta, toppers), aplicamos el patrón **Strategy**:

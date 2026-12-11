@@ -168,7 +168,7 @@ function resetAllFilters() {
 </script>
 
 <template>
-  <div class="mb-6 sm:mb-9 w-full space-y-2.5">
+  <div class="w-full space-y-2.5">
     <!-- Fila Unificada Proporcional: Buscador más largo (2fr) y 3 Filtros de tamaño estrictamente idéntico (1fr cada uno) -->
     <div class="catalog-search-row w-full items-center">
       <!-- 1. Buscador (la barra más larga en desktop, ancho completo en mobile) -->
@@ -363,9 +363,10 @@ function resetAllFilters() {
           align="center"
           icon="lucide:users"
           placeholder="Porciones"
+          :bgClass="portionFilter && portionFilter !== 'all' ? '!bg-brand-primary' : 'bg-surface'"
           :buttonClass="[
             '!h-11 sm:!h-12 !rounded-2xl',
-            portionFilter && portionFilter !== 'all' ? 'bg-brand-primary !border-brand-primary shadow-soft-sm' : 'bg-surface border-brand-primary/20 hover:border-brand-primary/40'
+            portionFilter && portionFilter !== 'all' ? '!border-brand-primary shadow-soft-sm' : 'border-brand-primary/20 hover:border-brand-primary/40'
           ].join(' ')"
           :selectedLabelClass="portionFilter && portionFilter !== 'all' ? '!text-white' : 'text-brand-secondary'"
           :iconClass="portionFilter && portionFilter !== 'all' ? '!text-white' : 'text-brand-primary'"
@@ -384,9 +385,10 @@ function resetAllFilters() {
           align="right"
           icon="lucide:tag"
           placeholder="Precios"
+          :bgClass="priceRangeFilter && priceRangeFilter !== 'all' ? '!bg-brand-primary' : 'bg-surface'"
           :buttonClass="[
             '!h-11 sm:!h-12 !rounded-2xl',
-            priceRangeFilter && priceRangeFilter !== 'all' ? 'bg-brand-primary !border-brand-primary shadow-soft-sm' : 'bg-surface border-brand-primary/20 hover:border-brand-primary/40'
+            priceRangeFilter && priceRangeFilter !== 'all' ? '!border-brand-primary shadow-soft-sm' : 'border-brand-primary/20 hover:border-brand-primary/40'
           ].join(' ')"
           :selectedLabelClass="priceRangeFilter && priceRangeFilter !== 'all' ? '!text-white' : 'text-brand-secondary'"
           :iconClass="priceRangeFilter && priceRangeFilter !== 'all' ? '!text-white' : 'text-brand-primary'"
@@ -436,8 +438,8 @@ function resetAllFilters() {
 
 @media (min-width: 1024px) {
   .catalog-search-row {
-    grid-template-columns: 2.8fr repeat(3, minmax(0, 1fr));
-    gap: 0.875rem;
+    grid-template-columns: 2.2fr repeat(3, minmax(0, 1fr));
+    gap: 0.625rem;
   }
   .catalog-search-row > .search-input-col {
     grid-column: span 1;
