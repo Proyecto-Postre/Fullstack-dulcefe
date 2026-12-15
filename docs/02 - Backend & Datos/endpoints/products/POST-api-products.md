@@ -19,29 +19,43 @@ Crea y publica un nuevo postre en el catálogo general.
 * **Headers:** `Content-Type: application/json`, `Authorization: Bearer <TOKEN>`
 ```json
 {
-  "name": "Cheesecake de Frutos Rojos",
-  "price": 75.00,
+  "name": "Mini Alfajores Clásicos (Caja x50)",
+  "price": 32.00,
   "stock": 8,
-  "image_url": "https://[project].supabase.co/storage/v1/object/public/products/cheesecake.webp",
-  "category_id": "cheesecakes",
-  "description": "Cremoso horneado a baño maría con coulis artesanal de frutos del bosque.",
-  "is_featured": true
+  "image_url": "https://[project].supabase.co/storage/v1/object/public/product_images/catalog/alfajores-clasicos.jpg",
+  "category_id": "bocaditos",
+  "description": "Mini alfajores artesanales rellenos de manjar blanco.",
+  "shelf_life": "5-7 días",
+  "portions": 50,
+  "parent_product_id": 1,
+  "variant_label": "Caja x50",
+  "is_featured": false
 }
 ```
 
 ## 📤 Response
-### ✅ `201 Created`
+### ✅ `200 OK`
 ```json
 {
-  "id": 15,
-  "name": "Cheesecake de Frutos Rojos",
-  "price": 75.00,
-  "stock": 8,
-  "image_url": "https://[project].supabase.co/storage/v1/object/public/products/cheesecake.webp",
-  "category_id": "cheesecakes",
-  "description": "Cremoso horneado a baño maría con coulis artesanal de frutos del bosque.",
-  "is_featured": true,
-  "created_at": "2026-08-26T14:30:00.000Z"
+  "success": true,
+  "message": "Producto creado exitosamente en el catálogo de Dulce Fe",
+  "data": [
+    {
+      "id": 2,
+      "name": "Mini Alfajores Clásicos (Caja x50)",
+      "price": 32.00,
+      "stock": 8,
+      "image_url": "https://[project].supabase.co/storage/v1/object/public/product_images/catalog/alfajores-clasicos.jpg",
+      "category_id": "bocaditos",
+      "description": "Mini alfajores artesanales rellenos de manjar blanco.",
+      "shelf_life": "5-7 días",
+      "portions": 50,
+      "parent_product_id": 1,
+      "variant_label": "Caja x50",
+      "is_featured": false,
+      "created_at": "2026-12-09T18:00:00.000Z"
+    }
+  ]
 }
 ```
 

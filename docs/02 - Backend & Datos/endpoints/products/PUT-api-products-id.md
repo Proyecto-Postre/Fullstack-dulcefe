@@ -20,13 +20,17 @@ Actualiza los datos comerciales (nombre, precio, stock, imagen) de un postre exi
 * **Headers:** `Content-Type: application/json`, `Authorization: Bearer <TOKEN>`
 ```json
 {
-  "name": "Torta Selva Negra Premium",
-  "price": 90.00,
-  "stock": 6,
-  "image_url": "https://.../selva-negra-v2.webp",
-  "category_id": "tortas",
-  "description": "Bizcocho húmedo de cacao con capas de crema chantilly artesanal y cerezas maceradas.",
-  "is_featured": true
+  "name": "Mini Alfajores Clásicos (Caja x50)",
+  "price": 34.00,
+  "stock": 12,
+  "image_url": "https://[project].supabase.co/storage/v1/object/public/product_images/catalog/alfajores-clasicos.jpg",
+  "category_id": "bocaditos",
+  "description": "Mini alfajores artesanales rellenos de manjar blanco.",
+  "shelf_life": "5-7 días",
+  "portions": 50,
+  "parent_product_id": 1,
+  "variant_label": "Caja x50",
+  "is_featured": false
 }
 ```
 
@@ -34,15 +38,25 @@ Actualiza los datos comerciales (nombre, precio, stock, imagen) de un postre exi
 ### ✅ `200 OK`
 ```json
 {
-  "id": 12,
-  "name": "Torta Selva Negra Premium",
-  "price": 90.00,
-  "stock": 6,
-  "image_url": "https://.../selva-negra-v2.webp",
-  "category_id": "tortas",
-  "description": "Bizcocho húmedo de cacao con capas de crema chantilly artesanal y cerezas maceradas.",
-  "is_featured": true,
-  "created_at": "2026-08-26T10:00:00.000Z"
+  "success": true,
+  "message": "Producto actualizado correctamente en Dulce Fe",
+  "data": [
+    {
+      "id": 2,
+      "name": "Mini Alfajores Clásicos (Caja x50)",
+      "price": 34.00,
+      "stock": 12,
+      "image_url": "https://[project].supabase.co/storage/v1/object/public/product_images/catalog/alfajores-clasicos.jpg",
+      "category_id": "bocaditos",
+      "description": "Mini alfajores artesanales rellenos de manjar blanco.",
+      "shelf_life": "5-7 días",
+      "portions": 50,
+      "parent_product_id": 1,
+      "variant_label": "Caja x50",
+      "is_featured": false,
+      "created_at": "2026-12-09T18:00:00.000Z"
+    }
+  ]
 }
 ```
 

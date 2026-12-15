@@ -55,12 +55,12 @@ const whatsappCleanUrl = computed(() => {
       <slot />
     </main>
 
-    <!-- Sidebar Móvil de Navegación (Drawer exclusivo para móviles < md) -->
+    <!-- Sidebar Móvil / Tablet de Navegación (Drawer para < lg) -->
     <Teleport to="body">
       <Transition name="drawer-fade">
         <div 
           v-if="isMobileMenuOpen" 
-          class="fixed inset-0 z-[9999] flex justify-end md:hidden"
+          class="fixed inset-0 z-[9999] flex justify-end lg:hidden"
           role="dialog"
           aria-modal="true"
         >

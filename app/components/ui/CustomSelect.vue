@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onBeforeUnmount, watch } from 'vue'
 
 export interface SelectOption {
   label: string | null
@@ -43,20 +43,81 @@ const emit = defineEmits<{
 const isOpen = ref(false)
 const containerRef = ref<HTMLElement | null>(null)
 const openUpward = ref(false)
+const dropdownStyle = ref<Record<string, string>>({})
+
+function updateDropdownPosition() {
+  if (!containerRef.value || typeof window === 'undefined') return
+  const rect = containerRef.value.getBoundingClientRect()
+  const spaceBelow = window.innerHeight - rect.bottom
+  const spaceAbove = rect.top
+
+  if (props.placement === 'top') {
+    openUpward.value = true
+  } else if (props.placement === 'bottom') {
+    openUpward.value = false
+  } else {
+    openUpward.value = spaceBelow < 240 && spaceAbove > spaceBelow
+  }
+
+  const minWidth = Math.max(rect.width, 208)
+  const maxWidth = Math.min(minWidth, window.innerWidth - 16)
+  let left = rect.left
+  if (props.align === 'right') {
+    left = rect.right - maxWidth
+  } else if (props.align === 'center') {
+    left = rect.left + (rect.width - maxWidth) / 2
+  }
+  left = Math.max(8, Math.min(left, window.innerWidth - maxWidth - 8))
+
+  if (openUpward.value) {
+    const maxHeight = Math.min(224, Math.max(120, spaceAbove - 16))
+    dropdownStyle.value = {
+      position: 'fixed',
+      left: `${left}px`,
+      bottom: `${window.innerHeight - rect.top + 6}px`,
+      width: `${maxWidth}px`,
+      maxHeight: `${maxHeight}px`
+    }
+  } else {
+    const maxHeight = Math.min(224, Math.max(120, spaceBelow - 16))
+    dropdownStyle.value = {
+      position: 'fixed',
+      left: `${left}px`,
+      top: `${rect.bottom + 6}px`,
+      width: `${maxWidth}px`,
+      maxHeight: `${maxHeight}px`
+    }
+  }
+}
+
+function handleViewportChange() {
+  if (isOpen.value) {
+    updateDropdownPosition()
+  }
+}
+
+watch(isOpen, (open) => {
+  if (typeof window === 'undefined') return
+  if (open) {
+    updateDropdownPosition()
+    window.addEventListener('resize', handleViewportChange)
+    window.addEventListener('scroll', handleViewportChange, true)
+  } else {
+    window.removeEventListener('resize', handleViewportChange)
+    window.removeEventListener('scroll', handleViewportChange, true)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (typeof window === 'undefined') return
+  window.removeEventListener('resize', handleViewportChange)
+  window.removeEventListener('scroll', handleViewportChange, true)
+})
 
 function toggleOpen() {
   if (props.disabled) return
   if (!isOpen.value) {
-    if (props.placement === 'top') {
-      openUpward.value = true
-    } else if (props.placement === 'bottom') {
-      openUpward.value = false
-    } else if (containerRef.value && typeof window !== 'undefined') {
-      const rect = containerRef.value.getBoundingClientRect()
-      const spaceBelow = window.innerHeight - rect.bottom
-      // Si hay menos de 240px de espacio libre abajo y al menos 200px arriba, abrir hacia arriba
-      openUpward.value = spaceBelow < 240 && rect.top > 200
-    }
+    updateDropdownPosition()
     isOpen.value = true
   } else {
     isOpen.value = false
@@ -100,10 +161,7 @@ function isSelected(val: unknown) {
 </script>
 
 <template>
-  <div ref="containerRef" class="relative w-full" :class="{ 'z-50': isOpen }">
-    <!-- Overlay para detectar clic afuera -->
-    <div v-if="isOpen" @click="isOpen = false" class="fixed inset-0 z-40"></div>
-
+  <div ref="containerRef" class="relative w-full">
     <!-- Botón del Selector -->
     <button 
       type="button"
@@ -165,62 +223,63 @@ function isSelected(val: unknown) {
       </div>
     </button>
 
-    <!-- Menú Desplegable Popover -->
-    <Transition 
-      enter-active-class="transition duration-150 ease-out"
-      enter-from-class="transform scale-95 opacity-0"
-      enter-to-class="transform scale-100 opacity-100"
-      leave-active-class="transition duration-100 ease-in"
-      leave-from-class="transform scale-100 opacity-100"
-      leave-to-class="transform scale-95 opacity-0"
-    >
-      <div 
-        v-if="isOpen && !disabled" 
-        :class="[
-          'absolute z-50 bg-white border border-brand-primary/20 rounded-xl shadow-2xl max-h-56 overflow-y-auto custom-scrollbar overflow-x-hidden py-1',
-          openUpward ? 'bottom-full mb-1.5 origin-bottom' : 'top-full mt-1.5 origin-top',
-          align === 'right' 
-            ? 'right-0 w-52 sm:w-full' 
-            : (align === 'center' ? 'left-1/2 -translate-x-1/2 sm:translate-x-0 sm:left-0 w-52 sm:w-full' : 'left-0 w-52 sm:w-full')
-        ]"
+    <!-- Menú Desplegable Popover (Teleportado a body para no cortarse dentro de modales) -->
+    <Teleport to="body">
+      <div v-if="isOpen && !disabled" @click="isOpen = false" class="fixed inset-0 z-[10000]"></div>
+      <Transition 
+        enter-active-class="transition duration-150 ease-out"
+        enter-from-class="transform scale-95 opacity-0"
+        enter-to-class="transform scale-100 opacity-100"
+        leave-active-class="transition duration-100 ease-in"
+        leave-from-class="transform scale-100 opacity-100"
+        leave-to-class="transform scale-95 opacity-0"
       >
-        <div v-if="options.length === 0" class="px-3.5 py-2.5 text-xs text-brand-primary/60 italic font-medium">
-          No hay opciones disponibles
-        </div>
-        
-        <button 
-          v-for="(opt, idx) in options" 
-          :key="idx"
-          type="button"
-          :disabled="opt.disabled"
-          @click="!opt.disabled && selectOption(opt.value)"
+        <div 
+          v-if="isOpen && !disabled" 
+          :style="dropdownStyle"
           :class="[
-            'w-full text-left px-3.5 py-2 text-xs font-bold transition-colors flex items-center justify-between gap-2 border-b border-brand-primary/5 last:border-b-0',
-            opt.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer',
-            isSelected(opt.value) 
-              ? 'bg-brand-primary text-white' 
-              : 'text-brand-secondary bg-white hover:bg-brand-cream/60 hover:text-brand-primary'
+            'z-[10001] bg-white border border-brand-primary/20 rounded-xl shadow-2xl overflow-y-auto custom-scrollbar overflow-x-hidden py-1',
+            openUpward ? 'origin-bottom' : 'origin-top'
           ]"
         >
-          <div class="flex-1 min-w-0">
-            <div class="break-words leading-snug">{{ opt.label }}</div>
-            <div 
-              v-if="opt.sublabel" 
-              class="text-[10px] font-medium break-words leading-tight mt-0.5"
-              :class="isSelected(opt.value) ? 'text-white/80' : 'text-brand-primary/70'"
-            >
-              {{ opt.sublabel }}
-            </div>
+          <div v-if="options.length === 0" class="px-3.5 py-2.5 text-xs text-brand-primary/60 italic font-medium">
+            No hay opciones disponibles
           </div>
           
-          <Icon 
-            v-if="isSelected(opt.value)" 
-            name="lucide:check" 
-            class="w-3.5 h-3.5 shrink-0 text-white" 
-          />
-        </button>
-      </div>
-    </Transition>
+          <button 
+            v-for="(opt, idx) in options" 
+            :key="idx"
+            type="button"
+            :disabled="opt.disabled"
+            @click="!opt.disabled && selectOption(opt.value)"
+            :class="[
+              'w-full text-left px-3.5 py-2 text-xs font-bold transition-colors flex items-center justify-between gap-2 border-b border-brand-primary/5 last:border-b-0',
+              opt.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer',
+              isSelected(opt.value) 
+                ? 'bg-brand-primary text-white' 
+                : 'text-brand-secondary bg-white hover:bg-brand-cream/60 hover:text-brand-primary'
+            ]"
+          >
+            <div class="flex-1 min-w-0">
+              <div class="break-words leading-snug">{{ opt.label }}</div>
+              <div 
+                v-if="opt.sublabel" 
+                class="text-[10px] font-medium break-words leading-tight mt-0.5"
+                :class="isSelected(opt.value) ? 'text-white/80' : 'text-brand-primary/70'"
+              >
+                {{ opt.sublabel }}
+              </div>
+            </div>
+            
+            <Icon 
+              v-if="isSelected(opt.value)" 
+              name="lucide:check" 
+              class="w-3.5 h-3.5 shrink-0 text-white" 
+            />
+          </button>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>
 

@@ -5,7 +5,7 @@ export default defineEventHandler(async (event) => {
   const requestId = getOrCreateRequestId(event)
 
   const body = await readBody(event)
-  const { name, price, stock, image_url, description, is_featured, category_id, shelf_life, portions } = body || {}
+  const { name, price, image_url, description, is_featured, category_id, shelf_life, portions, parent_product_id, variant_label, is_available, is_visible } = body || {}
 
   if (!name || price === undefined || price === null) {
     throw createError({
@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
 
   const data = await CatalogService.createProduct(
     event,
-    { name, price, stock, image_url, description, is_featured, category_id, shelf_life, portions },
+    { name, price, image_url, description, is_featured, category_id, shelf_life, portions, parent_product_id, variant_label, is_available, is_visible },
     requestId
   )
 
@@ -25,4 +25,4 @@ export default defineEventHandler(async (event) => {
     message: 'Producto creado exitosamente en el catálogo de Dulce Fe',
     data: [data]
   }
-})
+})

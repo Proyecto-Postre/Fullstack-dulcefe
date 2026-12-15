@@ -643,12 +643,15 @@ export type Database = {
           description: string | null
           id: number
           image_url: string | null
+          is_available: boolean | null
           is_featured: boolean | null
+          is_visible: boolean | null
           name: string
+          parent_product_id: number | null
           portions: number | null
           price: number | null
           shelf_life: string | null
-          stock: number | null
+          variant_label: string | null
         }
         Insert: {
           category_id?: string | null
@@ -656,12 +659,15 @@ export type Database = {
           description?: string | null
           id?: number
           image_url?: string | null
+          is_available?: boolean | null
           is_featured?: boolean | null
+          is_visible?: boolean | null
           name: string
+          parent_product_id?: number | null
           portions?: number | null
           price?: number | null
           shelf_life?: string | null
-          stock?: number | null
+          variant_label?: string | null
         }
         Update: {
           category_id?: string | null
@@ -669,12 +675,15 @@ export type Database = {
           description?: string | null
           id?: number
           image_url?: string | null
+          is_available?: boolean | null
           is_featured?: boolean | null
+          is_visible?: boolean | null
           name?: string
+          parent_product_id?: number | null
           portions?: number | null
           price?: number | null
           shelf_life?: string | null
-          stock?: number | null
+          variant_label?: string | null
         }
         Relationships: [
           {

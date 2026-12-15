@@ -53,3 +53,22 @@ Se adopta la **Opción B**.
 ## 6. Condiciones de Reapertura
 
 Se reabrirá mediante un ADR de catálogo si el negocio decide implementar un motor de simulación de stock predictivo que oculte productos automáticamente en el menú según el stock de insumos críticos.
+
+---
+
+## 7. Adenda 2026-12-15: Evolución a Modelo 100% a Pedido y Eliminación de `products.stock`
+
+Al consolidar la operación de Dulce Fe como pastelería **100% a pedido** antes del lanzamiento a producción, se determinó que mantener un campo numérico manual `products.stock` generaba fricción operativa y riesgo de mostrar productos como agotados por descuido sin reflejar el inventario real del taller.
+
+### Cambios formalizados
+1. **Control comercial explícito (Migración #22 `20261214195000_add_product_availability_and_visibility.sql`):**
+   * `products.is_available` controla si un producto está disponible para pedidos o pausado temporalmente (`No disponible`).
+   * `products.is_visible` controla si un producto se exhibe públicamente en el catálogo o se mantiene oculto solo en administración.
+2. **Eliminación de `products.stock` (Migración #23 `20261215050000_drop_products_stock.sql`):**
+   * Se elimina la columna `stock` de `public.products` mediante migración inmutable hacia adelante (`DROP COLUMN IF EXISTS stock`).
+   * El inventario real permanece exclusivamente en `raw_materials.stock`.
+3. **Motor de capacidad de producción por insumos (`server/utils/production-capacity.ts` y `GET /api/admin/products/production-capacity`):**
+   * El panel administrativo calcula en lote cuántas unidades de cada producto se pueden elaborar según el stock real de `raw_materials` (`Sin insumos`, `Solo para 1–2`, `Para N`, `Sin receta`), sin bloquear automáticamente el storefront para permitir compras a pedido con fecha futura.
+4. **Blindaje de Checkout y Carrito (`server/utils/checkout-product-guard.ts` y `useCartStore.reconcileWithCatalog`):**
+   * El servidor rechaza con `422 PRODUCT_UNAVAILABLE` cualquier intento de compra de productos pausados (`is_available = false`) u ocultos (`is_visible = false`).
+   * El checkout sincroniza el carrito local contra `/api/products` al cargar para retirar ítems deshabilitados y actualizar precios vigentes.

@@ -60,6 +60,40 @@ onMounted(async () => {
     if (!authStore.hasFetchedAddresses) await authStore.fetchAddresses()
     autoFillUserData()
   }
+
+  // Reconciliar carrito contra el catálogo vivo para detectar productos pausados, ocultos o con precio actualizado
+  if (cartStore.items.length > 0) {
+    try {
+      const res = await $fetch<{
+        success: boolean
+        data: Array<{
+          id: number
+          name: string
+          price: number | null
+          image_url?: string | null
+          is_available?: boolean | null
+          is_visible?: boolean | null
+        }>
+      }>('/api/products')
+
+      if (res?.success && Array.isArray(res.data)) {
+        const { removed, priceUpdated } = cartStore.reconcileWithCatalog(res.data)
+        if (removed.length > 0) {
+          const names = removed.map((r) => r.name).join(', ')
+          toast.warning('Actualizamos tu bolsa', {
+            description: `Se retiraron productos que ya no están disponibles: ${names}.`
+          })
+        }
+        if (priceUpdated.length > 0) {
+          toast.info('Precios actualizados', {
+            description: `Se sincronizó el precio vigente de: ${priceUpdated.join(', ')}.`
+          })
+        }
+      }
+    } catch {
+      // El servidor volverá a validar disponibilidad y precios al enviar el pedido
+    }
+  }
 })
 
 watch(() => [authStore.profile, authStore.addresses], () => {
