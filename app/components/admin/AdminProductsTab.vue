@@ -565,18 +565,18 @@ async function toggleProductFlag(item: ProductRow, field: "is_available" | "is_v
         </div>
 
         <!-- Barra de herramientas compacta: Búsqueda focalizada + Botón Nuevo Producto -->
-        <div class="flex items-center gap-2.5 sm:gap-3 w-full xl:w-auto">
+        <div class="flex items-center gap-2 sm:gap-3 w-full xl:w-auto">
           <!-- Search Bar with Suggestions -->
           <div class="relative flex-1 sm:w-64 md:w-72 xl:w-80 min-w-0">
             <div class="relative">
-              <Icon name="lucide:search" class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#4A5D23]/40" />
+              <Icon name="lucide:search" class="w-4 h-4 absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 text-[#4A5D23]/40" />
               <input 
                 v-model="searchQuery"
                 @focus="isSearchFocused = true"
                 @blur="handleSearchBlur"
                 type="text" 
                 placeholder="Buscar productos o postres..."
-                class="w-full pl-10 pr-10 py-2.5 bg-[#F4F1E1]/40 hover:bg-[#F4F1E1]/70 focus:bg-white border border-[#4A5D23]/15 rounded-xl text-xs font-bold text-[#2A321B] placeholder:text-[#4A5D23]/40 focus:outline-none focus:border-[#4A5D23] focus:ring-2 focus:ring-[#4A5D23]/15 transition-all shadow-xs"
+                class="w-full pl-9 sm:pl-10 pr-8 sm:pr-10 py-2.5 bg-[#F4F1E1]/40 hover:bg-[#F4F1E1]/70 focus:bg-white border border-[#4A5D23]/15 rounded-xl text-xs font-bold text-[#2A321B] placeholder:text-[#4A5D23]/40 focus:outline-none focus:border-[#4A5D23] focus:ring-2 focus:ring-[#4A5D23]/15 transition-all shadow-xs"
               />
               <Transition name="fade">
                 <button 
@@ -614,10 +614,12 @@ async function toggleProductFlag(item: ProductRow, field: "is_available" | "is_v
           <button
             @click="openNewProductModal"
             type="button"
-            class="inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-[#4A5D23] text-white text-xs font-bold hover:bg-[#3C4A1C] transition-all shadow-sm active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
+            aria-label="Nuevo Producto"
+            class="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2.5 rounded-xl bg-[#4A5D23] text-white text-xs font-bold hover:bg-[#3C4A1C] transition-all shadow-sm active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
           >
             <Icon name="lucide:plus" class="w-4 h-4" />
-            <span>Nuevo Producto</span>
+            <span class="sm:hidden">Nuevo</span>
+            <span class="hidden sm:inline">Nuevo Producto</span>
           </button>
         </div>
       </div>
