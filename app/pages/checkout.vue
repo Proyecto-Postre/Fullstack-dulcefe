@@ -326,9 +326,9 @@ async function processCheckout(): Promise<void> {
           <!-- Sección de Pago: Solo requerida en flujo directo. En WhatsApp se coordina por chat -->
           <CheckoutPaymentSection
             v-if="checkoutMode === 'direct'"
-            :payment-method="formData.value.paymentMethod || 'cash'"
-            :payment-reference="formData.value.paymentReference || ''"
-            :payment-receipt-url="formData.value.paymentReceiptUrl || ''"
+            :payment-method="formData.paymentMethod || 'cash'"
+            :payment-reference="formData.paymentReference || ''"
+            :payment-receipt-url="formData.paymentReceiptUrl || ''"
             :order-total="computedGrandTotal"
             @update:payment-method="formData.paymentMethod = $event"
             @update:payment-reference="formData.paymentReference = $event"
