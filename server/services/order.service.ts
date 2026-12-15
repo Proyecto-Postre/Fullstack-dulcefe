@@ -2,6 +2,7 @@ import type { H3Event } from 'h3'
 import { createError, getHeader, getRequestIP, setResponseHeader } from 'h3'
 import { serverSupabaseUser } from '#supabase/server'
 import { getAdminSupabaseClient } from '../utils/server-supabase'
+import { validateCheckoutProducts } from '../utils/checkout-product-guard'
 import crypto from 'node:crypto'
 import type { Database } from '~/types/database.types'
 import type { CheckoutBodyDTO } from '../utils/schemas/checkout'
@@ -262,10 +263,10 @@ export class OrderService {
       const productIds = dto.items.map(item => item.product_id)
       const { data: dbProducts, error: prodError } = await supabase
         .from('products')
-        .select('id, name, price')
+        .select('id, name, price, is_available, is_visible')
         .in('id', productIds)
 
-      if (prodError || !dbProducts || dbProducts.length === 0) {
+      if (prodError) {
         throw createError({
           statusCode: 422,
           statusMessage: 'PRODUCT_NOT_FOUND',
@@ -279,23 +280,22 @@ export class OrderService {
         })
       }
 
-      const productMap = new Map<number, { id: number; name: string; price: number }>()
-      for (const p of dbProducts) {
-        if (p.price === null) {
-          throw createError({
-            statusCode: 422,
-            statusMessage: 'PRODUCT_UNAVAILABLE',
-            data: {
-              error: {
-                code: 'PRODUCT_UNAVAILABLE',
-                message: `El producto ${p.name} no tiene precio asignado.`,
-                request_id: requestId
-              }
+      const validation = validateCheckoutProducts(dbProducts, productIds)
+      if (!validation.ok) {
+        throw createError({
+          statusCode: 422,
+          statusMessage: validation.error.code,
+          data: {
+            error: {
+              code: validation.error.code,
+              message: validation.error.message,
+              request_id: requestId
             }
-          })
-        }
-        productMap.set(p.id, { id: p.id, name: p.name, price: p.price })
+          }
+        })
       }
+
+      const { productMap } = validation
 
       // 6. Aritmética monetaria exacta en céntimos (cero flotantes)
       let orderTotalCents = 0

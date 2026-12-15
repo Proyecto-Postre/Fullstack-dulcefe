@@ -27,8 +27,11 @@ export const useCartStore = defineStore('cart', () => {
     isDrawerOpen.value = false
   }
 
-  function addToCart(product: AddToCartInput, quantity: number = 1): void {
-    if (!product) return
+  function addToCart(product: AddToCartInput, quantity: number = 1): boolean {
+    if (!product) return false
+    if (product.is_available === false || product.is_visible === false || Number(product.price) <= 0) {
+      return false
+    }
     const pId = String(product.id)
     const existingItem = items.value.find(item => String(item.product_id) === pId)
     
@@ -49,6 +52,57 @@ export const useCartStore = defineStore('cart', () => {
       })
     }
     isDrawerOpen.value = true
+    return true
+  }
+
+  function reconcileWithCatalog(
+    catalogProducts: Array<{
+      id: number | string
+      name: string
+      price: number | null
+      image_url?: string | null
+      is_available?: boolean | null
+      is_visible?: boolean | null
+    }>
+  ): {
+    removed: Array<{ product_id: string | number; name: string; reason: 'paused' | 'hidden' | 'removed' }>
+    priceUpdated: string[]
+  } {
+    const byId = new Map(catalogProducts.map((p) => [String(p.id), p]))
+    const removed: Array<{ product_id: string | number; name: string; reason: 'paused' | 'hidden' | 'removed' }> = []
+    const priceUpdated: string[] = []
+    const kept: CartItem[] = []
+
+    for (const item of items.value) {
+      const live = byId.get(String(item.product_id))
+      if (!live || live.price === null || Number(live.price) <= 0) {
+        removed.push({ product_id: item.product_id, name: item.name, reason: 'removed' })
+        continue
+      }
+      if (live.is_visible === false) {
+        removed.push({ product_id: item.product_id, name: live.name || item.name, reason: 'hidden' })
+        continue
+      }
+      if (live.is_available === false) {
+        removed.push({ product_id: item.product_id, name: live.name || item.name, reason: 'paused' })
+        continue
+      }
+
+      const livePrice = Number(live.price)
+      if (Number(item.price) !== livePrice) {
+        priceUpdated.push(live.name || item.name)
+      }
+
+      kept.push({
+        ...item,
+        name: live.name || item.name,
+        price: livePrice,
+        image_url: live.image_url || item.image_url || ''
+      })
+    }
+
+    items.value = kept
+    return { removed, priceUpdated }
   }
 
   function removeFromCart(productId: string | number): void {
@@ -82,6 +136,7 @@ export const useCartStore = defineStore('cart', () => {
     openDrawer,
     closeDrawer,
     addToCart,
+    reconcileWithCatalog,
     removeFromCart,
     updateQuantity,
     clearCart

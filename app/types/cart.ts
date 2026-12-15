@@ -12,4 +12,6 @@ export interface AddToCartInput {
   name: string
   price: number | string
   image_url?: string | null
+  is_available?: boolean | null
+  is_visible?: boolean | null
 }

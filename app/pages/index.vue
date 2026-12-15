@@ -76,8 +76,12 @@ function closeDetail() {
 
 function handleAddToCart(product: CatalogProduct, quantity: number = 1) {
   const qty = Math.max(1, quantity)
-  for (let i = 0; i < qty; i++) {
-    cartStore.addToCart(product)
+  const added = cartStore.addToCart(product, qty)
+  if (!added) {
+    toast.error('Producto no disponible', {
+      description: `${product.name} no está disponible por el momento.`
+    })
+    return
   }
   toast.success('¡Añadido a tu pedido!', {
     description: `${qty > 1 ? `${qty}x ` : ''}${product.name} — S/ ${(Number(product.price) * qty).toFixed(2)}`
