@@ -14,6 +14,7 @@ const activeSection = ref<SettingsSection>('store')
 const isLoading = ref<boolean>(true)
 const isSaving = ref<boolean>(false)
 const uploadingQrTarget = ref<'yape' | 'plin' | null>(null)
+const previewQrTarget = ref<'yape' | 'plin' | null>(null)
 const errorMessage = ref<string>('')
 
 const form = ref<StoreSettings>(mergeStoreSettings(DEFAULT_STORE_SETTINGS as unknown as Record<string, unknown>))
@@ -199,6 +200,28 @@ function maskPeruMobile(targetField: 'yape_phone' | 'plin_phone', event: Event):
 }
 
 const todayIsoDate = new Date().toISOString().slice(0, 10)
+
+const previewQrData = computed(() => {
+  if (previewQrTarget.value === 'yape') {
+    return {
+      title: 'QR Oficial — Yape',
+      phone: form.value.payments.yape_phone,
+      holder: form.value.payments.yape_holder,
+      url: form.value.payments.yape_qr_url,
+      badgeClass: 'bg-purple-100 text-purple-900 border-purple-200'
+    }
+  }
+  if (previewQrTarget.value === 'plin') {
+    return {
+      title: 'QR Oficial — Plin',
+      phone: form.value.payments.plin_phone,
+      holder: form.value.payments.plin_holder,
+      url: form.value.payments.plin_qr_url,
+      badgeClass: 'bg-sky-100 text-sky-900 border-sky-200'
+    }
+  }
+  return null
+})
 const settingsRootRef = ref<HTMLElement | null>(null)
 
 function resizeTextareaEl(el: HTMLTextAreaElement): void {
@@ -964,7 +987,18 @@ onMounted(() => {
                 />
               </div>
               <div class="flex items-center gap-3 pt-1">
-                <img :src="form.payments.yape_qr_url" alt="QR Yape" class="w-16 h-16 rounded-xl object-contain border border-purple-200 bg-white p-1" />
+                <button
+                  type="button"
+                  @click="previewQrTarget = 'yape'"
+                  class="relative group rounded-xl border border-purple-200 bg-white p-1 cursor-pointer hover:border-purple-400 transition shrink-0"
+                  aria-label="Ampliar QR de Yape"
+                  title="Tocar para ver QR más grande"
+                >
+                  <img :src="form.payments.yape_qr_url" alt="QR Yape" class="w-16 h-16 rounded-lg object-contain" />
+                  <span class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-purple-600 text-white flex items-center justify-center shadow-xs group-hover:scale-110 transition-transform">
+                    <Icon name="lucide:maximize-2" class="w-2.5 h-2.5" />
+                  </span>
+                </button>
                 <label class="px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer transition">
                   <span>{{ uploadingQrTarget === 'yape' ? 'Subiendo...' : 'Cambiar QR Yape' }}</span>
                   <input type="file" accept="image/png,image/jpeg,image/webp" class="hidden" @change="handleQrUpload('yape', $event)" />
@@ -995,7 +1029,18 @@ onMounted(() => {
                 />
               </div>
               <div class="flex items-center gap-3 pt-1">
-                <img :src="form.payments.plin_qr_url" alt="QR Plin" class="w-16 h-16 rounded-xl object-contain border border-sky-200 bg-white p-1" />
+                <button
+                  type="button"
+                  @click="previewQrTarget = 'plin'"
+                  class="relative group rounded-xl border border-sky-200 bg-white p-1 cursor-pointer hover:border-sky-400 transition shrink-0"
+                  aria-label="Ampliar QR de Plin"
+                  title="Tocar para ver QR más grande"
+                >
+                  <img :src="form.payments.plin_qr_url" alt="QR Plin" class="w-16 h-16 rounded-lg object-contain" />
+                  <span class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-sky-600 text-white flex items-center justify-center shadow-xs group-hover:scale-110 transition-transform">
+                    <Icon name="lucide:maximize-2" class="w-2.5 h-2.5" />
+                  </span>
+                </button>
                 <label class="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer transition">
                   <span>{{ uploadingQrTarget === 'plin' ? 'Subiendo...' : 'Cambiar QR Plin' }}</span>
                   <input type="file" accept="image/png,image/jpeg,image/webp" class="hidden" @change="handleQrUpload('plin', $event)" />
@@ -1137,5 +1182,49 @@ onMounted(() => {
         </div>
       </div>
     </Transition>
+
+    <!-- Modal de Vista Previa Ampliada del QR -->
+    <Teleport to="body">
+      <div
+        v-if="previewQrData"
+        class="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="previewQrData.title"
+        @click="previewQrTarget = null"
+      >
+        <div
+          class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-[#4A5D23]/15 space-y-4"
+          @click.stop
+        >
+          <div class="flex items-center justify-between gap-2">
+            <span :class="['px-3 py-1 rounded-full text-xs font-black border', previewQrData.badgeClass]">
+              {{ previewQrData.title }}
+            </span>
+            <button
+              type="button"
+              @click="previewQrTarget = null"
+              class="w-8 h-8 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-700 flex items-center justify-center cursor-pointer"
+              aria-label="Cerrar vista previa"
+            >
+              <Icon name="lucide:x" class="w-4 h-4" />
+            </button>
+          </div>
+
+          <div class="bg-[#FAF8F3] rounded-2xl p-3 border border-[#4A5D23]/10 flex items-center justify-center">
+            <img
+              :src="previewQrData.url"
+              :alt="previewQrData.title"
+              class="max-h-[60vh] w-auto object-contain rounded-xl"
+            />
+          </div>
+
+          <div class="text-center space-y-0.5">
+            <p class="text-sm font-black text-stone-900">{{ previewQrData.phone }}</p>
+            <p class="text-xs font-semibold text-stone-600">{{ previewQrData.holder }}</p>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
