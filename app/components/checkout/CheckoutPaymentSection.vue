@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed, watch } from 'vue'
+import { useStoreSettings } from '~/composables/useStoreSettings'
 
 const props = defineProps<{
   paymentMethod: 'cash' | 'yape' | 'plin' | 'card'
   paymentReference: string
   paymentReceiptUrl: string
+  orderTotal?: number
 }>()
 
 const emit = defineEmits<{
@@ -18,9 +20,50 @@ const isUploading = ref(false)
 const uploadError = ref<string | null>(null)
 const copiedNumber = ref(false)
 
-const PHONE_NUMBER = '998 265 700'
-const RECIPIENT_NAME_YAPE = 'Jafeth Worren Ynga Amado'
-const RECIPIENT_NAME_PLIN = 'Jafeth Worren Ynga'
+const { settings: storeSettings } = useStoreSettings()
+
+const isCashExceedingLimit = computed(() => {
+  const maxCash = Number(storeSettings.value.payments.cash_max_order_amount || 0)
+  return maxCash > 0 && Number(props.orderTotal || 0) > maxCash
+})
+
+const canCash = computed(() => storeSettings.value.payments.enable_cash && !isCashExceedingLimit.value)
+const canYape = computed(() => storeSettings.value.payments.enable_yape)
+const canPlin = computed(() => storeSettings.value.payments.enable_plin)
+const canCard = computed(() => storeSettings.value.payments.enable_card)
+
+const activePhoneDisplay = computed(() => {
+  return props.paymentMethod === 'yape'
+    ? storeSettings.value.payments.yape_phone
+    : storeSettings.value.payments.plin_phone
+})
+
+const activeHolderName = computed(() => {
+  return props.paymentMethod === 'yape'
+    ? storeSettings.value.payments.yape_holder
+    : storeSettings.value.payments.plin_holder
+})
+
+const activeQrUrl = computed(() => {
+  return props.paymentMethod === 'yape'
+    ? storeSettings.value.payments.yape_qr_url
+    : storeSettings.value.payments.plin_qr_url
+})
+
+watch([canCash, canYape, canPlin, canCard, () => props.paymentMethod], () => {
+  const enabledMap: Record<'cash' | 'yape' | 'plin' | 'card', boolean> = {
+    cash: canCash.value,
+    yape: canYape.value,
+    plin: canPlin.value,
+    card: canCard.value
+  }
+  if (!enabledMap[props.paymentMethod]) {
+    if (canYape.value) emit('update:paymentMethod', 'yape')
+    else if (canPlin.value) emit('update:paymentMethod', 'plin')
+    else if (canCash.value) emit('update:paymentMethod', 'cash')
+    else if (canCard.value) emit('update:paymentMethod', 'card')
+  }
+}, { immediate: true })
 
 function fallbackCopy(text: string) {
   try {
@@ -39,7 +82,7 @@ function fallbackCopy(text: string) {
 }
 
 function copyPhoneNumber() {
-  const num = '998265700'
+  const num = activePhoneDisplay.value.replace(/\D/g, '')
   if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
     navigator.clipboard.writeText(num).catch(() => {
       fallbackCopy(num)
@@ -112,6 +155,7 @@ function removeReceipt() {
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
       <!-- Efectivo -->
       <button
+        v-if="canCash"
         type="button"
         @click="emit('update:paymentMethod', 'cash')"
         :class="[
@@ -138,6 +182,7 @@ function removeReceipt() {
 
       <!-- Yape -->
       <button
+        v-if="canYape"
         type="button"
         @click="emit('update:paymentMethod', 'yape')"
         :class="[
@@ -165,6 +210,7 @@ function removeReceipt() {
 
       <!-- Plin -->
       <button
+        v-if="canPlin"
         type="button"
         @click="emit('update:paymentMethod', 'plin')"
         :class="[
@@ -189,6 +235,50 @@ function removeReceipt() {
           class="w-2.5 h-2.5 rounded-full bg-sky-600 shrink-0"
         ></span>
       </button>
+
+      <!-- Tarjeta / Link de pago -->
+      <button
+        v-if="canCard"
+        type="button"
+        @click="emit('update:paymentMethod', 'card')"
+        :class="[
+          'p-3 rounded-xl border-2 text-left transition flex items-center justify-between gap-2.5 cursor-pointer',
+          props.paymentMethod === 'card'
+            ? 'border-[#4A5D23] bg-[#F4F1E1]/40 shadow-xs'
+            : 'border-stone-200 hover:border-stone-300 bg-white'
+        ]"
+      >
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 rounded-lg bg-[#F4F1E1] text-[#4A5D23] flex items-center justify-center shrink-0">
+            <Icon name="lucide:credit-card" class="w-4 h-4" />
+          </div>
+          <div>
+            <p class="text-xs font-black text-[#2A321B] leading-tight">Tarjeta</p>
+            <p class="text-[10px] text-stone-500 leading-tight mt-0.5">Link de pago</p>
+          </div>
+        </div>
+        <span
+          v-if="props.paymentMethod === 'card'"
+          class="w-2.5 h-2.5 rounded-full bg-[#4A5D23] shrink-0"
+        ></span>
+      </button>
+    </div>
+
+    <div
+      v-if="storeSettings.payments.enable_cash && isCashExceedingLimit"
+      class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900 flex items-center gap-2"
+    >
+      <Icon name="lucide:info" class="w-4 h-4 shrink-0 text-amber-700" />
+      <span>
+        El pago en efectivo está disponible hasta S/ {{ Number(storeSettings.payments.cash_max_order_amount).toFixed(2) }}. Para este pedido selecciona pago digital.
+      </span>
+    </div>
+
+    <div
+      v-if="props.paymentMethod === 'card'"
+      class="p-4 rounded-2xl border border-[#4A5D23]/15 bg-[#F4F1E1]/40 text-xs font-medium text-[#2A321B]"
+    >
+      {{ storeSettings.payments.card_payment_instructions || 'Solicita el enlace de pago con tarjeta al finalizar o por WhatsApp.' }}
     </div>
 
     <!-- Instrucciones y Carga de Voucher para Yape o Plin -->
@@ -211,9 +301,9 @@ function removeReceipt() {
                 {{ props.paymentMethod === 'yape' ? 'Pago vía Yape' : 'Pago vía Plin' }}
               </p>
             </div>
-            <p class="text-base sm:text-lg font-black text-stone-900 tracking-tight">{{ PHONE_NUMBER }}</p>
+            <p class="text-base sm:text-lg font-black text-stone-900 tracking-tight">{{ activePhoneDisplay }}</p>
             <p class="text-xs text-stone-600 font-medium">
-              Titular: <span class="font-bold text-stone-800">{{ props.paymentMethod === 'yape' ? RECIPIENT_NAME_YAPE : RECIPIENT_NAME_PLIN }}</span>
+              Titular: <span class="font-bold text-stone-800">{{ activeHolderName }}</span>
             </p>
           </div>
           <button
@@ -237,15 +327,8 @@ function removeReceipt() {
             :class="props.paymentMethod === 'yape' ? 'border-purple-200' : 'border-sky-200'"
           >
             <img
-              v-if="props.paymentMethod === 'yape'"
-              src="/images/payments/qr_yape.png"
-              alt="Código QR Oficial Yape — Jafeth Worren Ynga Amado"
-              class="w-full h-auto rounded-xl object-contain"
-            />
-            <img
-              v-else
-              src="/images/payments/qr_plin.png"
-              alt="Código QR Oficial Plin — Jafeth Worren Ynga"
+              :src="activeQrUrl"
+              :alt="`Código QR Oficial ${props.paymentMethod === 'yape' ? 'Yape' : 'Plin'} — ${activeHolderName}`"
               class="w-full h-auto rounded-xl object-contain"
             />
           </div>
@@ -259,10 +342,29 @@ function removeReceipt() {
 
 
 
+      <!-- Número de Operación (opcional u obligatorio según configuración) -->
+      <div>
+        <label for="checkout-payment-reference" class="block text-xs font-bold text-stone-700 mb-1">
+          N° de Operación / Referencia
+          <span v-if="storeSettings.payments.require_payment_reference" class="text-red-600">*</span>
+          <span v-else class="text-stone-400 font-normal">(Opcional)</span>
+        </label>
+        <input
+          id="checkout-payment-reference"
+          :value="props.paymentReference"
+          type="text"
+          maxlength="100"
+          placeholder="Ej. 01928374"
+          class="w-full px-3.5 py-2 rounded-xl bg-white border border-stone-300 text-xs font-bold text-stone-800 focus:outline-none focus:border-[#4A5D23]"
+          @input="emit('update:paymentReference', ($event.target as HTMLInputElement).value)"
+        />
+      </div>
+
       <!-- Carga de Voucher / Comprobante -->
       <div>
         <label class="block text-xs font-bold text-stone-700 mb-1">
           Comprobante / Captura de Pago (Voucher)
+          <span v-if="storeSettings.payments.require_payment_receipt" class="text-red-600">*</span>
         </label>
 
         <!-- Preview si ya fue subido -->

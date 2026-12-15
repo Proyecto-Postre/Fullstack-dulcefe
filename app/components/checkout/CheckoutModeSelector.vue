@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import type { CheckoutMode, DeliveryMode } from '~/types/checkout'
+import { useStoreSettings } from '~/composables/useStoreSettings'
 
 const props = withDefaults(
   defineProps<{
@@ -25,6 +26,38 @@ const emit = defineEmits<{
 const activeMode = computed<CheckoutMode>(() => props.mode ?? props.modelValue ?? 'direct')
 const activeDeliveryMode = computed<DeliveryMode>(() => props.deliveryMode ?? 'delivery')
 
+const { settings: storeSettings } = useStoreSettings()
+
+const canDelivery = computed(() => storeSettings.value.delivery.enable_delivery)
+const canMeetingPoint = computed(() => storeSettings.value.delivery.enable_meeting_point)
+const canChat = computed(() => storeSettings.value.delivery.enable_whatsapp_chat)
+
+const gridColsClass = computed(() => {
+  const count = Number(canDelivery.value) + Number(canMeetingPoint.value) + Number(canChat.value)
+  if (count <= 1) return 'grid-cols-1'
+  if (count === 2) return 'grid-cols-1 sm:grid-cols-2'
+  return 'grid-cols-1 sm:grid-cols-3'
+})
+
+function ensureValidMode() {
+  if (activeMode.value === 'chat' && !canChat.value) {
+    if (canDelivery.value) selectMode('delivery')
+    else if (canMeetingPoint.value) selectMode('meeting_point')
+  } else if (activeMode.value === 'direct') {
+    if (activeDeliveryMode.value === 'delivery' && !canDelivery.value) {
+      if (canMeetingPoint.value) selectMode('meeting_point')
+      else if (canChat.value) selectMode('chat')
+    } else if (activeDeliveryMode.value === 'meeting_point' && !canMeetingPoint.value) {
+      if (canDelivery.value) selectMode('delivery')
+      else if (canChat.value) selectMode('chat')
+    }
+  }
+}
+
+watch([canDelivery, canMeetingPoint, canChat], () => {
+  ensureValidMode()
+}, { immediate: true })
+
 function selectMode(target: 'delivery' | 'meeting_point' | 'chat') {
   if (target === 'chat') {
     emit('update:modelValue', 'chat')
@@ -46,9 +79,10 @@ function selectMode(target: 'delivery' | 'meeting_point' | 'chat') {
       <h2 class="font-playfair font-bold text-base sm:text-lg text-[#2A321B]">Modalidad de Pedido</h2>
     </div>
 
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3" role="radiogroup" aria-label="Modalidad de pedido">
+    <div :class="['grid gap-2.5 sm:gap-3', gridColsClass]" role="radiogroup" aria-label="Modalidad de pedido">
       <!-- Opción 1: Envío a Domicilio -->
       <button
+        v-if="canDelivery"
         type="button"
         role="radio"
         :aria-checked="activeMode === 'direct' && activeDeliveryMode === 'delivery'"
@@ -81,6 +115,7 @@ function selectMode(target: 'delivery' | 'meeting_point' | 'chat') {
 
       <!-- Opción 2: Punto de Encuentro -->
       <button
+        v-if="canMeetingPoint"
         type="button"
         role="radio"
         :aria-checked="activeMode === 'direct' && activeDeliveryMode === 'meeting_point'"
@@ -118,6 +153,7 @@ function selectMode(target: 'delivery' | 'meeting_point' | 'chat') {
 
       <!-- Opción 3: Coordinar por WhatsApp -->
       <button
+        v-if="canChat"
         type="button"
         role="radio"
         :aria-checked="activeMode === 'chat'"

@@ -1,6 +1,7 @@
 import type { H3Event } from 'h3'
 import { createError } from 'h3'
 import { requireAdmin } from '../utils/require-admin'
+import { SettingsService } from './settings.service'
 import { getAdminSupabaseClient } from '../utils/server-supabase'
 import { computeProductCapacity, type MaterialRequirement, type ProductCapacityResult } from '../utils/production-capacity'
 import { solesToCents, centsToSoles } from '../utils/money'
@@ -597,8 +598,8 @@ export class BatchRecipeService {
     }
   }
 
-  static computeProductCapacity(requirements: MaterialRequirement[]): ProductCapacityResult {
-    return computeProductCapacity(requirements)
+  static computeProductCapacity(requirements: MaterialRequirement[], lowThreshold: number = 2): ProductCapacityResult {
+    return computeProductCapacity(requirements, lowThreshold)
   }
 
   /**
@@ -606,7 +607,15 @@ export class BatchRecipeService {
    */
   static async getProductsProductionCapacity(event: H3Event, _requestId?: string) {
     await requireAdmin(event)
+    return this.computeCatalogCapacityInternal(event)
+  }
+
+  /**
+   * Cálculo interno de capacidad sin verificación de rol (uso exclusivo en servidor, ej. catálogo público con modo estricto).
+   */
+  static async computeCatalogCapacityInternal(event: H3Event) {
     const supabase = await getAdminSupabaseClient(event)
+    const lowThreshold = (await SettingsService.getFullSettingsServer(event)).commerce.low_capacity_threshold_units
 
     const [
       { data: products },
@@ -754,7 +763,7 @@ export class BatchRecipeService {
         }
       }
 
-      const computed = this.computeProductCapacity(reqs)
+      const computed = this.computeProductCapacity(reqs, lowThreshold)
       const entry = {
         product_id: prod.id,
         ...computed

@@ -27,10 +27,23 @@ export function calculateSuggestedPrice(totalCost: number, targetMarginPercent: 
   return Number((totalCost / (1 - marginDecimal)).toFixed(2))
 }
 
-export function useAdminRecipes(activeProduct: Ref<ProductRow | null | undefined>) {
+export function useAdminRecipes(
+  activeProduct: Ref<ProductRow | null | undefined>,
+  costingDefaults?: Ref<{
+    targetMarginPercent?: number
+    packaging?: number
+    utilities?: number
+    labor?: number
+  }>
+) {
   const recipeItems = ref<RecipeItem[]>([])
   const recipeTotalCost = ref<number>(0)
-  const additionalCosts = ref<AdditionalCosts>({ packaging: 0, utilities: 0, labor: 0 })
+  const defaultCif = () => ({
+    packaging: Number(costingDefaults?.value?.packaging ?? 0),
+    utilities: Number(costingDefaults?.value?.utilities ?? 0),
+    labor: Number(costingDefaults?.value?.labor ?? 0)
+  })
+  const additionalCosts = ref<AdditionalCosts>(defaultCif())
   const newRecipeItem = ref<NewRecipeItemInput>({ raw_material_id: '', quantity_used: '' })
   
   const isSubmittingRecipe = ref<boolean>(false)
@@ -55,13 +68,14 @@ export function useAdminRecipes(activeProduct: Ref<ProductRow | null | undefined
   })
 
   const suggestedPrice = computed<number>(() => {
-    return calculateSuggestedPrice(computedTotalCost.value, 30)
+    const targetMargin = Number(costingDefaults?.value?.targetMarginPercent ?? 30)
+    return calculateSuggestedPrice(computedTotalCost.value, targetMargin)
   })
 
   function resetRecipeState(): void {
     recipeItems.value = []
     recipeTotalCost.value = 0
-    additionalCosts.value = { packaging: 0, utilities: 0, labor: 0 }
+    additionalCosts.value = defaultCif()
     publishData.value = { price: 0 }
     recipeErrorMessage.value = ''
   }
@@ -74,7 +88,7 @@ export function useAdminRecipes(activeProduct: Ref<ProductRow | null | undefined
 
     pendingRecipe.value = true
     recipeErrorMessage.value = ''
-    additionalCosts.value = { packaging: 0, utilities: 0, labor: 0 }
+    additionalCosts.value = defaultCif()
 
     try {
       const res = await $fetch<RecipeApiResponse>(`/api/recipes/${activeProduct.value.id}`)

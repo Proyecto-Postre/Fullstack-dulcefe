@@ -1,4 +1,4 @@
-export type AdminTab = 'dashboard' | 'products' | 'categories' | 'materials' | 'recipes' | 'orders' | 'audit'
+export type AdminTab = 'dashboard' | 'products' | 'categories' | 'materials' | 'recipes' | 'orders' | 'audit' | 'settings'
 
 export const TAB_TO_SLUG: Record<AdminTab, string> = {
   dashboard: 'dashboard',
@@ -7,7 +7,8 @@ export const TAB_TO_SLUG: Record<AdminTab, string> = {
   materials: 'almacen',
   recipes: 'escandallo',
   orders: 'pedidos',
-  audit: 'auditoria'
+  audit: 'auditoria',
+  settings: 'configuracion'
 }
 
 export const SLUG_TO_TAB: Record<string, AdminTab> = {
@@ -23,7 +24,9 @@ export const SLUG_TO_TAB: Record<string, AdminTab> = {
   pedidos: 'orders',
   orders: 'orders',
   auditoria: 'audit',
-  audit: 'audit'
+  audit: 'audit',
+  configuracion: 'settings',
+  settings: 'settings'
 }
 
 export const useAdminTab = () => useState<AdminTab>('adminCurrentTab', () => 'dashboard')

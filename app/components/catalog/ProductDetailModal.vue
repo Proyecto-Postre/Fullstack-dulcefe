@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import type { CatalogProduct } from '~/types/catalog'
 import type { CatalogProductVariant } from '~/composables/useCatalog'
 import { formatProductQuantity } from '~/composables/useCatalog'
+import { useStoreSettings } from '~/composables/useStoreSettings'
 import { toast } from 'vue-sonner'
 
 const props = defineProps<{
@@ -223,21 +224,23 @@ onBeforeUnmount(() => {
   }
 })
 
-const maxOrderQuantity = 99
+const { settings: storeSettings } = useStoreSettings()
+const maxOrderQuantity = computed(() => Math.max(1, Number(storeSettings.value.commerce.max_quantity_per_item || 50)))
 
+const isStoreClosed = computed(() => !storeSettings.value.store.is_store_open)
 const isPaused = computed(() => activeProduct.value?.is_available === false)
 
 const isAvailable = computed(() => {
-  return Boolean(activeProduct.value && Number(activeProduct.value.price) > 0 && !isPaused.value)
+  return Boolean(activeProduct.value && Number(activeProduct.value.price) > 0 && !isPaused.value && !isStoreClosed.value)
 })
 
 function increment() {
   if (!activeProduct.value) return
-  if (quantity.value < maxOrderQuantity) {
+  if (quantity.value < maxOrderQuantity.value) {
     quantity.value++
   } else {
     toast.info('Límite por pedido', {
-      description: `Para pedidos mayores a ${maxOrderQuantity} unidades, contáctanos por WhatsApp.`
+      description: `Para pedidos mayores a ${maxOrderQuantity.value} unidades, contáctanos por WhatsApp.`
     })
   }
 }
@@ -437,7 +440,7 @@ async function copyProductShareLink() {
               >
                 <div class="flex items-center gap-2 p-2.5 rounded-xl bg-brand-cream/60 border border-brand-primary/10">
                   <Icon name="lucide:clock" class="w-4 h-4 text-brand-primary shrink-0" />
-                  <span class="truncate">Consumo: {{ currentProduct?.shelf_life || '3-4 días' }}</span>
+                  <span class="truncate">Consumo: {{ currentProduct?.shelf_life || storeSettings.store.default_shelf_life_text || '3-4 días' }}</span>
                 </div>
                 <div v-if="quantityDisplay" class="flex items-center gap-2 p-2.5 rounded-xl bg-brand-cream/60 border border-brand-primary/10">
                   <Icon :name="quantityDisplay.isApproximate ? 'lucide:users' : 'lucide:package'" class="w-4 h-4 text-brand-primary shrink-0" />
@@ -492,7 +495,7 @@ async function copyProductShareLink() {
                   class="flex-1 py-3.5 px-6 rounded-full bg-brand-primary hover:bg-brand-secondary text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-soft-sm hover:shadow-soft-md transition-all active:scale-95 cursor-pointer disabled:bg-brand-cream/80 disabled:text-brand-primary/40 disabled:cursor-not-allowed"
                 >
                   <Icon name="lucide:shopping-bag" class="w-4 h-4" />
-                  <span>{{ isAvailable ? `Agregar (S/ ${totalPrice.toFixed(2)})` : (isPaused ? 'No disponible por el momento' : 'Agotado por hoy') }}</span>
+                  <span>{{ isAvailable ? `Agregar (S/ ${totalPrice.toFixed(2)})` : (isStoreClosed ? 'Tienda pausada temporalmente' : (isPaused ? 'No disponible por el momento' : 'Agotado por hoy')) }}</span>
                 </button>
               </div>
             </div>

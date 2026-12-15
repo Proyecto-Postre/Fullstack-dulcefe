@@ -312,9 +312,14 @@ export class EmailNotificationService {
    * Envía una notificación de correo al administrador cuando entra un nuevo pedido.
    * Diseñado con tolerancia a fallos: no interrumpe el checkout si el servicio de correo no está disponible.
    */
-  static async sendNewOrderNotification(data: OrderEmailNotificationData): Promise<boolean> {
+  static async sendNewOrderNotification(
+    data: OrderEmailNotificationData,
+    overrideAdminEmail?: string
+  ): Promise<boolean> {
     const apiKey = this.getApiKey()
-    const adminEmail = this.getAdminEmail()
+    const adminEmail = (overrideAdminEmail && overrideAdminEmail.trim())
+      ? overrideAdminEmail.trim()
+      : this.getAdminEmail()
     const fromEmail = this.getFromEmail()
     const siteUrl = this.getSiteUrl()
     const isDev = this.isDevelopmentEnvironment()

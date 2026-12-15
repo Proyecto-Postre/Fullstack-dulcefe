@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import { useStoreSettings } from '~/composables/useStoreSettings'
+
 defineProps<{
   points: number
 }>()
+
+const { settings: storeSettings } = useStoreSettings()
 </script>
 
 <template>
@@ -13,8 +17,17 @@ defineProps<{
       <h3 class="text-xl font-bold mb-2 text-brand-secondary">
         ¡Tienes {{ points }} Puntos Dulce Fe!
       </h3>
-      <p class="text-xs text-brand-primary/80 max-w-md mx-auto leading-relaxed font-medium">
-        Acumulas 1 punto por cada S/ 1.00 de compra. Podrás canjear tus puntos por descuentos exclusivos, envíos gratis o postres sorpresa de regalo en tus próximos pedidos.
+      <p
+        v-if="storeSettings.loyalty.loyalty_enabled"
+        class="text-xs text-brand-primary/80 max-w-md mx-auto leading-relaxed font-medium"
+      >
+        Acumulas {{ storeSettings.loyalty.loyalty_points_per_sol }} {{ storeSettings.loyalty.loyalty_points_per_sol === 1 ? 'punto' : 'puntos' }} por cada S/ 1.00 de compra. Podrás canjear tus puntos por descuentos exclusivos, envíos gratis o postres sorpresa de regalo en tus próximos pedidos.
+      </p>
+      <p
+        v-else
+        class="text-xs text-brand-primary/80 max-w-md mx-auto leading-relaxed font-medium"
+      >
+        El programa de acumulación de puntos está pausado temporalmente, pero tus puntos acumulados siguen guardados en tu cuenta.
       </p>
     </div>
   </div>

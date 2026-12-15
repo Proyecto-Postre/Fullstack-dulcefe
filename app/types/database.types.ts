@@ -835,6 +835,47 @@ export type Database = {
           },
         ]
       }
+      store_settings: {
+        Row: {
+          commerce: Json
+          delivery: Json
+          id: number
+          operations: Json
+          payments: Json
+          store: Json
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          commerce?: Json
+          delivery?: Json
+          id?: number
+          operations?: Json
+          payments?: Json
+          store?: Json
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          commerce?: Json
+          delivery?: Json
+          id?: number
+          operations?: Json
+          payments?: Json
+          store?: Json
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "store_settings_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never

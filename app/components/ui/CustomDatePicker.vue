@@ -6,6 +6,8 @@ const props = defineProps<{
   placeholder?: string
   bgClass?: string
   minDate?: Date
+  disabledWeekdays?: number[]
+  blockedDates?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -89,7 +91,15 @@ const isPastDate = (day: number) => {
   const threshold = props.minDate ? new Date(props.minDate) : new Date()
   threshold.setHours(0, 0, 0, 0)
   const dateToCheck = new Date(currentYear.value, currentMonth.value, day)
-  return dateToCheck < threshold
+  if (dateToCheck < threshold) return true
+  if (props.disabledWeekdays?.length && props.disabledWeekdays.includes(dateToCheck.getDay())) {
+    return true
+  }
+  if (props.blockedDates?.length) {
+    const iso = `${currentYear.value}-${String(currentMonth.value + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    if (props.blockedDates.includes(iso)) return true
+  }
+  return false
 }
 
 const selectDate = (day: number) => {

@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onMounted } from 'vue'
 import { useAuthStore } from '~/stores/auth'
+import { useStoreSettings } from '~/composables/useStoreSettings'
 
 const authStore = useAuthStore()
 const config = useRuntimeConfig()
 const route = useRoute()
+const { settings: storeSettings, loadSettings } = useStoreSettings()
+
+onMounted(() => {
+  loadSettings()
+})
 
 const isMobileMenuOpen = ref(false)
 
@@ -30,8 +36,10 @@ async function handleLogout() {
 }
 
 const whatsappCleanUrl = computed(() => {
-  const digits = String(config.public?.whatsappNumber || '51998265700').replace(/\D/g, '')
-  return `https://wa.me/${digits}?text=${encodeURIComponent('¡Hola Dulce Fe! Deseo realizar una consulta.')}`
+  const rawPhone = storeSettings.value.store.whatsapp_number || String(config.public?.whatsappNumber || '51998265700')
+  const digits = rawPhone.replace(/\D/g, '')
+  const greeting = storeSettings.value.store.whatsapp_default_greeting || '¡Hola Dulce Fe! Deseo realizar una consulta.'
+  return `https://wa.me/${digits}?text=${encodeURIComponent(greeting)}`
 })
 </script>
 
@@ -45,6 +53,20 @@ const whatsappCleanUrl = computed(() => {
     <div class="fixed top-0 left-0 w-full h-full pointer-events-none overflow-hidden z-0">
       <Icon name="lucide:leaf" class="absolute top-[-5%] left-[-5%] w-96 h-96 text-brand-primary/[0.02] -rotate-12 pointer-events-none" />
       <Icon name="lucide:leaf" class="absolute bottom-[20%] right-[-10%] w-[40rem] h-[40rem] text-brand-primary/[0.02] rotate-45 pointer-events-none" />
+    </div>
+
+    <!-- Banner superior de anuncio o tienda pausada -->
+    <div
+      v-if="!storeSettings.store.is_store_open"
+      class="relative z-40 bg-amber-900 text-amber-50 text-center text-[11px] sm:text-xs font-bold px-4 py-2 border-b border-amber-800"
+    >
+      {{ storeSettings.store.store_closed_message }}
+    </div>
+    <div
+      v-else-if="storeSettings.store.announcement_enabled && storeSettings.store.announcement_text"
+      class="relative z-40 bg-brand-primary text-brand-cream text-center text-[11px] sm:text-xs font-bold px-4 py-2 border-b border-brand-secondary/20"
+    >
+      {{ storeSettings.store.announcement_text }}
     </div>
 
     <!-- Header Sticky Unificado Reutilizable -->
