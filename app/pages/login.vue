@@ -106,13 +106,13 @@ const handleSubmit = async () => {
     }
 
     // Esperar a que el perfil se cargue para saber si es admin
-    await authStore.fetchProfile()
+    await authStore.fetchProfile(authStore.user?.id)
 
-    // Redirigir según el rol
+    // Mantener el spinner activo hasta que Nuxt complete la transición de ruta
     if (authStore.profile?.is_admin) {
-      navigateTo('/admin')
+      await navigateTo('/admin')
     } else {
-      navigateTo('/')
+      await navigateTo('/')
     }
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : 'Ocurrió un error inesperado al autenticar.'
