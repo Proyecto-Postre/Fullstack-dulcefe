@@ -10,7 +10,7 @@ relacionado:
   - "[[sql/README]]"
   - "[[fase-6-producto-kds-informe-ejecucion]]"
   - "[[refinamiento-ui-auth-checkout-kds-informe]]"
-ultima_actualizacion: 2026-12-11
+ultima_actualizacion: 2026-12-15
 ---
 
 # 🗄️ Esquema de Base de Datos — Dulce Fe ERP & E-Commerce
@@ -70,12 +70,13 @@ erDiagram
         string variant_label "Etiqueta de presentacion (ej. Caja x25, Caja x50)"
         string name "Nombre del postre/torta"
         decimal price "Precio de venta al publico (S/)"
-        int stock "Unidades terminadas disponibles"
         string image_url "Bucket storage product_images"
         text description "Notas de autor e ingredientes finos"
         string shelf_life "Recomendacion de conservacion artesanal"
         int portions "Porciones sugeridas por presentacion"
         boolean is_featured "Exhibicion en Vitrina de Portada"
+        boolean is_available "Disponibilidad comercial temporal (a pedido)"
+        boolean is_visible "Visibilidad publica en catalogo"
         timestamp created_at
     }
 
