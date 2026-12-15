@@ -867,8 +867,8 @@ async function toggleProductFlag(item: ProductRow, field: "is_available" | "is_v
                         {{ group.variants.length }} pres.
                       </span>
                     </div>
-                    <p class="text-[11px] text-[#4A5D23]/70 mt-0.5 truncate">
-                      {{ getCategoryLabel(group.categoryId) }} · {{ group.variants.map(v => v.label).join(" · ") }}
+                    <p class="text-[11px] text-[#4A5D23]/70 mt-0.5">
+                      {{ getCategoryLabel(group.categoryId) }}
                     </p>
                   </div>
                 </div>
