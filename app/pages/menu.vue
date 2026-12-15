@@ -7,7 +7,7 @@ import type {
   CatalogProduct,
   CatalogCategory,
 } from "~/types/catalog";
-import { useCatalog, groupCatalogProducts, type CatalogProductGroup } from "~/composables/useCatalog";
+import { useCatalog, groupCatalogProducts, formatProductQuantity, type CatalogProductGroup } from "~/composables/useCatalog";
 import CatalogHeader from "~/components/catalog/CatalogHeader.vue";
 import CatalogSearchFilter from "~/components/catalog/CatalogSearchFilter.vue";
 import CatalogProductCard from "~/components/catalog/CatalogProductCard.vue";
@@ -433,9 +433,9 @@ useSeoMeta({
                             {{
                               group.variants.length > 1
                                 ? group.variants.map(v => v.label).join(" · ")
-                                : (group.primaryProduct.portions
-                                  ? `${group.primaryProduct.portions} porciones aprox.`
-                                  : group.primaryProduct.shelf_life || "Receta artesanal")
+                                : (formatProductQuantity(group.primaryProduct)?.valueLabel
+                                  || group.primaryProduct.shelf_life
+                                  || "Receta artesanal")
                             }}
                           </p>
                         </div>
@@ -566,12 +566,11 @@ useSeoMeta({
                         <div>
                           <span
                             class="text-[10px] uppercase tracking-wider text-brand-primary/75 block"
-                          >Porciones</span>
+                          >{{ formatProductQuantity(selectedListProduct)?.fieldLabel || "Cantidad" }}</span>
                           <span class="text-xs font-bold text-brand-secondary">
                             {{
-                              selectedListProduct.portions
-                                ? `${selectedListProduct.portions} aprox.`
-                                : "Presentación estándar"
+                              formatProductQuantity(selectedListProduct)?.valueLabel
+                                || "Presentación estándar"
                             }}
                           </span>
                         </div>
@@ -874,7 +873,7 @@ useSeoMeta({
                         {{
                           group.variants.length > 1
                             ? group.variants.map(v => v.label).join(" · ")
-                            : (group.primaryProduct.portions ? `${group.primaryProduct.portions} porciones aprox.` : (group.primaryProduct.shelf_life || 'Receta artesanal'))
+                            : (formatProductQuantity(group.primaryProduct)?.valueLabel || group.primaryProduct.shelf_life || 'Receta artesanal')
                         }}
                       </p>
                     </div>

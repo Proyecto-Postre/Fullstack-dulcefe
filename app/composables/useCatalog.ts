@@ -33,6 +33,83 @@ export interface CatalogProductGroup {
 
 const VARIANT_NAME_REGEX = /^(.+?)\s+\((Caja\s+x\d+|x\d+|\d+\s*(?:porc\.?|porciones))\)$/i
 
+const EXACT_UNIT_CATEGORIES = new Set([
+  'bocaditos-eventos',
+  'bocaditos',
+  'cajas-degustacion',
+  'boxes',
+  'cuchareables',
+  'postres-individuales'
+])
+
+const APPROX_PORTION_CATEGORIES = new Set([
+  'tortas-y-pies',
+  'tortas',
+  'tartaletas'
+])
+
+const EXACT_UNIT_PATTERN = /\b(caja\s*x\d+|pack\s*x\d+|x\d+|docena|ciento|unidad(?:es)?|vaso|mini)\b/i
+const APPROX_PORTION_PATTERN = /\b(torta|keke|queque|pie|pai|tarta|tartaleta|cheesecake|budin|molde)\b/i
+
+export interface ProductQuantityDisplay {
+  isApproximate: boolean
+  fieldLabel: 'Porciones' | 'Cantidad'
+  valueLabel: string
+  shortLabel: string
+}
+
+/**
+ * Determina si el producto se mide en porciones aproximadas (tortas, kekes, pies)
+ * o en unidades exactas (bocaditos, cajas, docenas, cientos, individuales).
+ */
+export function isApproximatePortionProduct(
+  product?: Pick<CatalogProduct, 'category_id' | 'name' | 'variant_label'> | null
+): boolean {
+  if (!product) return false
+  const cat = normalizeCatalogText(product.category_id || '')
+  const nameNorm = normalizeCatalogText(product.name || '')
+  const variantNorm = normalizeCatalogText(product.variant_label || '')
+  const combined = `${nameNorm} ${variantNorm}`.trim()
+
+  if (EXACT_UNIT_PATTERN.test(combined)) {
+    return false
+  }
+  if (EXACT_UNIT_CATEGORIES.has(cat)) {
+    return false
+  }
+  if (APPROX_PORTION_CATEGORIES.has(cat)) {
+    return true
+  }
+  return APPROX_PORTION_PATTERN.test(nameNorm)
+}
+
+/**
+ * Formatea la cantidad o porciones de un producto sin agregar "aprox." en productos de conteo exacto.
+ */
+export function formatProductQuantity(
+  product?: Pick<CatalogProduct, 'portions' | 'category_id' | 'name' | 'variant_label'> | null
+): ProductQuantityDisplay | null {
+  if (!product || product.portions === null || product.portions === undefined) return null
+  const amount = Number(product.portions)
+  if (!Number.isFinite(amount) || amount <= 0) return null
+
+  if (isApproximatePortionProduct(product)) {
+    return {
+      isApproximate: true,
+      fieldLabel: 'Porciones',
+      valueLabel: `${amount} ${amount === 1 ? 'porción aprox.' : 'porciones aprox.'}`,
+      shortLabel: `${amount} aprox.`
+    }
+  }
+
+  return {
+    isApproximate: false,
+    fieldLabel: 'Cantidad',
+    valueLabel: `${amount} ${amount === 1 ? 'unidad' : 'unidades'}`,
+    shortLabel: `${amount} ${amount === 1 ? 'unidad' : 'unidades'}`
+  }
+}
+
 export function extractVariantParts(name: string): { baseName: string; label: string | null } {
   const trimmed = (name || '').trim()
   const match = trimmed.match(VARIANT_NAME_REGEX)
