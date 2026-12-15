@@ -874,18 +874,15 @@ async function toggleProductFlag(item: ProductRow, field: "is_available" | "is_v
                 </div>
 
                 <div class="flex items-center gap-2 shrink-0">
-                  <div class="text-right">
-                    <span class="block font-black text-xs text-[#2A321B] font-inter">{{ formatGroupPriceRange(group) }}</span>
-                    <span
-                      :title="getGroupCapacityBadge(group).title"
-                      :class="[
-                        'inline-block mt-0.5 px-2 py-0.2 rounded-full text-[10px] font-bold border',
-                        getGroupCapacityBadge(group).badgeClass
-                      ]"
-                    >
-                      {{ getGroupCapacityBadge(group).label }}
-                    </span>
-                  </div>
+                  <span
+                    :title="getGroupCapacityBadge(group).title"
+                    :class="[
+                      'inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border',
+                      getGroupCapacityBadge(group).badgeClass
+                    ]"
+                  >
+                    {{ getGroupCapacityBadge(group).label }}
+                  </span>
                   <Icon
                     name="lucide:chevron-down"
                     :class="['w-4 h-4 text-[#4A5D23] transition-transform duration-200', isGroupExpanded(group.key) ? 'rotate-180' : '']"
