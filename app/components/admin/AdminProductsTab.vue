@@ -129,8 +129,8 @@ function clearAllFilters(): void {
   isSearchFocused.value = false;
 }
 
-function selectSuggestion(item: ProductRow): void {
-  searchQuery.value = item.name || "";
+function selectSuggestion(item: AdminProductGroup): void {
+  searchQuery.value = item.displayName || item.primaryProduct.name || "";
   isSearchFocused.value = false;
 }
 
@@ -292,9 +292,9 @@ const filteredGroups = computed<AdminProductGroup[]>(() => {
   });
 });
 
-const searchSuggestions = computed<ProductRow[]>(() => {
+const searchSuggestions = computed<AdminProductGroup[]>(() => {
   if (!searchQuery.value.trim()) return [];
-  return filteredProducts.value.slice(0, 5);
+  return filteredGroups.value.slice(0, 5);
 });
 
 // Paginación adaptativa según altura de pantalla (itemsPerPage = 7 base)
@@ -599,13 +599,19 @@ async function toggleProductFlag(item: ProductRow, field: "is_available" | "is_v
               >
                 <button
                   v-for="sugg in searchSuggestions"
-                  :key="sugg.id"
+                  :key="sugg.key"
                   @mousedown.prevent="selectSuggestion(sugg)"
                   type="button"
                   class="w-full text-left px-4 py-2 text-xs font-bold text-[#2A321B] hover:bg-[#F4F1E1]/40 flex items-center justify-between cursor-pointer"
                 >
-                  <span class="truncate pr-2">{{ sugg.name }}</span>
-                  <span class="text-[10px] text-[#4A5D23]/60 shrink-0">S/ {{ Number(sugg.price).toFixed(2) }}</span>
+                  <span class="truncate pr-2">{{ sugg.displayName }}</span>
+                  <span class="text-[10px] text-[#4A5D23]/60 shrink-0">
+                    {{
+                      sugg.isGroup
+                        ? `${sugg.variants.length} pres. · Desde S/ ${Number(sugg.primaryProduct.price).toFixed(2)}`
+                        : `S/ ${Number(sugg.primaryProduct.price).toFixed(2)}`
+                    }}
+                  </span>
                 </button>
               </div>
             </Transition>
