@@ -12,6 +12,14 @@ export interface AtRiskProductItem {
   product_name: string;
   price: number;
   image_url: string | null;
+  status?: 'out_of_materials' | 'low_materials' | 'ok' | 'no_recipe';
+  producible_units?: number | null;
+  limiting_material?: {
+    material_name: string;
+    unit: string;
+    required: number;
+    available: number;
+  } | null;
   critical_materials: Array<{
     material_name: string;
     unit: string;
@@ -424,7 +432,12 @@ onUnmounted(() => {
             <div
               v-for="p in paginatedAtRiskProducts"
               :key="p.product_id"
-              class="p-2.5 sm:p-3 rounded-xl bg-red-50/40 border border-red-200/60 hover:bg-red-50/70 transition-colors flex flex-col gap-2"
+              :class="[
+                'p-2.5 sm:p-3 rounded-xl border transition-colors flex flex-col gap-2',
+                p.status === 'low_materials'
+                  ? 'bg-amber-50/50 border-amber-200/80 hover:bg-amber-50/80'
+                  : 'bg-red-50/40 border-red-200/60 hover:bg-red-50/70'
+              ]"
             >
               <div class="flex items-center justify-between gap-2.5">
                 <div class="flex items-center gap-2.5 min-w-0">
@@ -434,7 +447,19 @@ onUnmounted(() => {
                     class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover bg-white border border-[#4A5D23]/10 shrink-0"
                   />
                   <div class="min-w-0">
-                    <h4 class="font-bold text-xs sm:text-sm text-[#2A321B] truncate">{{ p.product_name }}</h4>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <h4 class="font-bold text-xs sm:text-sm text-[#2A321B] truncate">{{ p.product_name }}</h4>
+                      <span
+                        :class="[
+                          'px-2 py-0.2 rounded-full text-[10px] font-bold border shrink-0',
+                          p.status === 'low_materials'
+                            ? 'bg-amber-100 text-amber-900 border-amber-300'
+                            : 'bg-red-100 text-red-800 border-red-200'
+                        ]"
+                      >
+                        {{ p.status === 'low_materials' ? `Solo para ${p.producible_units}` : 'Sin insumos' }}
+                      </span>
+                    </div>
                     <p class="text-[11px] text-[#4A5D23]/70 font-medium">
                       Precio: S/ {{ Number(p.price).toFixed(2) }}
                     </p>
@@ -449,15 +474,33 @@ onUnmounted(() => {
                 </button>
               </div>
 
-              <!-- Desglose de Insumos Críticos Faltantes -->
-              <div class="flex items-center gap-1.5 flex-wrap pt-1 border-t border-red-100">
+              <!-- Desglose de Insumos Críticos o Limitantes -->
+              <div
+                :class="[
+                  'flex items-center gap-1.5 flex-wrap pt-1 border-t',
+                  p.status === 'low_materials' ? 'border-amber-200/60' : 'border-red-100'
+                ]"
+              >
                 <span
                   v-for="(crit, idx) in p.critical_materials"
                   :key="idx"
-                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-white text-red-800 border border-red-200 shadow-2xs"
+                  :class="[
+                    'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-white border shadow-2xs',
+                    p.status === 'low_materials'
+                      ? 'text-amber-900 border-amber-200'
+                      : 'text-red-800 border-red-200'
+                  ]"
                 >
-                  <Icon name="lucide:alert-triangle" class="w-3 h-3 text-red-600 shrink-0" />
-                  <span>Falta: <strong>{{ crit.material_name }}</strong> (quedan {{ crit.available }} {{ crit.unit }}, requiere {{ crit.required }})</span>
+                  <Icon
+                    :name="p.status === 'low_materials' ? 'lucide:alert-circle' : 'lucide:alert-triangle'"
+                    :class="['w-3 h-3 shrink-0', p.status === 'low_materials' ? 'text-amber-600' : 'text-red-600']"
+                  />
+                  <span v-if="p.status === 'low_materials'">
+                    Por agotarse: <strong>{{ crit.material_name }}</strong> (quedan {{ crit.available }} {{ crit.unit }}, usa {{ crit.required }}/ped.)
+                  </span>
+                  <span v-else>
+                    Falta: <strong>{{ crit.material_name }}</strong> (quedan {{ crit.available }} {{ crit.unit }}, requiere {{ crit.required }})
+                  </span>
                 </span>
               </div>
             </div>

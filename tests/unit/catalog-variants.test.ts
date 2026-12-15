@@ -47,4 +47,17 @@ describe('Catalog Variants Grouping — Dulce Fe', () => {
     expect(groups[2]?.displayName).toBe('Tarta de Frutos Rojos')
     expect(groups[2]?.variants).toHaveLength(1)
   })
+
+  it('oculta productos con is_visible = false pero mantiene los con is_available = false', () => {
+    const products: CatalogProduct[] = [
+      { id: 1, name: 'Postre Visible Disponible', price: 20, stock: 5, image_url: null, is_visible: true, is_available: true },
+      { id: 2, name: 'Postre Pausado', price: 25, stock: 5, image_url: null, is_visible: true, is_available: false },
+      { id: 3, name: 'Postre Oculto', price: 30, stock: 5, image_url: null, is_visible: false, is_available: true }
+    ]
+
+    const groups = groupCatalogProducts(products)
+    expect(groups).toHaveLength(2)
+    expect(groups.map(g => g.displayName)).toEqual(['Postre Visible Disponible', 'Postre Pausado'])
+    expect(groups[1]?.primaryProduct.is_available).toBe(false)
+  })
 })

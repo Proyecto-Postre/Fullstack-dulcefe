@@ -2,12 +2,12 @@
 tipo: dashboard
 proyecto: Dulce Fe Fullstack
 stack: Nuxt 4, Vue 3.5, TypeScript, Tailwind CSS, Supabase, ExcelJS, n8n, Vitest, Playwright
-ultima_actualizacion: 2026-12-11
+ultima_actualizacion: 2026-12-15
 ---
 
 # 🍰 Dulce Fe — Centro de Comando
 
-> **Estado:** 🟢 Fases 0–8 Completadas | 🟢 306/306 Tests Pasando (100% Green) | 🌟 **Certificación Integral 10/10 Enterprise**
+> **Estado:** 🟢 Fases 0–8 Completadas | 🟢 320/320 Tests Pasando (100% Green) | 🌟 **Certificación Integral 10/10 Enterprise**
 > **Vista Gráfica:** Presiona `Ctrl + G` en Obsidian para el mapa global.
 
 ---
@@ -71,7 +71,7 @@ flowchart TD
 * [[plan-tandas-porcionamiento-recetas]] — Plan Maestro de Tandas (Batch Recipes), Rendimientos (Yield), Descargo Rápido de Piezas y Vitrina A Pedido.
 
 ### 📁 02 - Backend & Datos
-* [[api-endpoints]] — **Catálogo Maestro de Endpoints API** (49 fichas técnicas individuales en `endpoints/` + 10 alias delegados en `/api/admin/*`, cubriendo las 59 rutas de `server/api/`):
+* [[api-endpoints]] — **Catálogo Maestro de Endpoints API** (50 fichas técnicas individuales en `endpoints/` + 10 alias delegados en `/api/admin/*`, cubriendo las 60 rutas de `server/api/`):
   * **Productos:** [[GET-api-products]], [[POST-api-products]], [[GET-api-products-id]], [[PUT-api-products-id]], [[DELETE-api-products-id]], [[POST-api-products-upload]].
   * **Categorías:** [[GET-api-categories]], [[GET-api-admin-categories]], [[POST-api-admin-categories]], [[PUT-api-admin-categories-id]], [[DELETE-api-admin-categories-id]].
   * **Autenticación & Perfil:** [[GET-api-auth-profile]], [[GET-api-profile-orders]].
@@ -81,10 +81,10 @@ flowchart TD
   * **Checkout & Pagos:** [[POST-api-checkout]], [[POST-api-checkout-upload-receipt]].
   * **Tracking Invitados:** [[GET-api-orders-track-token]], [[GET-api-orders-track-token-stream]].
   * **Operaciones Admin & KDS:** [[GET-api-admin-orders]], [[GET-api-admin-orders-id]], [[PATCH-api-admin-orders-id]], [[PATCH-api-admin-orders-id-status]], [[POST-api-admin-orders]], [[POST-api-admin-orders-id-verify-payment]], [[GET-api-admin-orders-id-cost-snapshot]], [[GET-api-admin-kds-orders]].
-  * **Tandas Maestras, Porcionamiento & Vitrina (Fase 7):** [[GET-api-admin-batch-recipes]], [[POST-api-admin-batch-recipes]], [[GET-api-admin-batch-recipes-id]], [[PUT-api-admin-batch-recipes-id]], [[DELETE-api-admin-batch-recipes-id]], [[POST-api-admin-batch-recipes-quick-deduction]], [[POST-api-admin-product-recipes-mapping]], [[GET-api-admin-product-recipes-productId-composition]], [[GET-api-admin-dashboard-at-risk-products]].
+  * **Tandas Maestras, Porcionamiento & Vitrina (Fases 7–8):** [[GET-api-admin-batch-recipes]], [[POST-api-admin-batch-recipes]], [[GET-api-admin-batch-recipes-id]], [[PUT-api-admin-batch-recipes-id]], [[DELETE-api-admin-batch-recipes-id]], [[POST-api-admin-batch-recipes-quick-deduction]], [[POST-api-admin-product-recipes-mapping]], [[GET-api-admin-product-recipes-productId-composition]], [[GET-api-admin-dashboard-at-risk-products]], [[GET-api-admin-products-production-capacity]].
   * **Auditoría, Kárdex & Trazabilidad (Fase 8):** [[GET-api-admin-audit-kardex]], [[GET-api-admin-audit-events]], [[GET-api-admin-audit-waste]], [[GET-api-admin-audit-financial]].
 * [[esquema-base-datos]] — Esquema relacional oficial, tablas `products`, `categories`, `orders`, `order_items`, `profiles`, `addresses`, `inventory_movements`, `raw_materials`, `recipe_items`, `base_recipes`, `base_recipe_items`, `recipe_yields`, `product_recipe_mappings`, `product_packaging_items`, `piece_waste_logs` y RLS.
-* [[sql/README]] — Gobernanza de base de datos y catálogo de 21 migraciones oficiales en `supabase/migrations/`.
+* [[sql/README]] — Gobernanza de base de datos y catálogo de 23 migraciones oficiales en `supabase/migrations/`.
 
 ### 📁 03 - Arquitectura & UI
 * [[architecture-refactor-plan]] — Diagnóstico arquitectónico y plan de refactorización.
@@ -157,6 +157,7 @@ flowchart TD
   * [[poblado-catalogo-notion-y-ci-hardening-informe]] — Poblado Oficial de Catálogo desde Notion, Fotos 4:3, Eliminación Segura y Hardening CI/CD.
   * [[modulo-auditoria-kardex-informe-ejecucion]] — Módulo Administrativo de Auditoría, Kárdex de Insumos, Bitácora de Eventos y Exportación Excel (303 Tests Passing).
   * [[mejora-vistas-menu-y-variantes-presentacion-informe]] — Rediseño de Vistas de Menú, Agrupación de Variantes de Presentación (Migración #20) y Catálogo Fotográfico en Storage (306 Tests Passing).
+  * [[modelo-a-pedido-capacidad-insumos-y-blindaje-checkout-informe]] — Modelo 100% a Pedido (Migraciones #22 y #23), Motor de Capacidad por Insumos, Acordeón/Modal Admin, CustomSelect con Teleport y Blindaje de Checkout/Carrito (320 Tests Passing).
 
 ### 📁 05 - Operaciones & Resiliencia
 * [[playbook-operaciones]] — Variables por entorno, rotación de claves, runbook de restore V44, Vercel Git-Ops y telemetría de alertas.

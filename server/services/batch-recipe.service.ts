@@ -2,6 +2,7 @@ import type { H3Event } from 'h3'
 import { createError } from 'h3'
 import { requireAdmin } from '../utils/require-admin'
 import { getAdminSupabaseClient } from '../utils/server-supabase'
+import { computeProductCapacity, type MaterialRequirement, type ProductCapacityResult } from '../utils/production-capacity'
 import { solesToCents, centsToSoles } from '../utils/money'
 import type {
   BaseRecipeInput,
@@ -596,49 +597,110 @@ export class BatchRecipeService {
     }
   }
 
+  static computeProductCapacity(requirements: MaterialRequirement[]): ProductCapacityResult {
+    return computeProductCapacity(requirements)
+  }
+
   /**
-   * Evalúa qué productos comerciales están en riesgo por falta de insumos o empaques en almacén.
-   * Sirve para el nuevo panel del Dashboard Administrativo.
+   * Calcula en lote la capacidad de producción por insumos para todos los productos del catálogo.
    */
-  static async getAtRiskProducts(event: H3Event, _requestId?: string) {
+  static async getProductsProductionCapacity(event: H3Event, _requestId?: string) {
     await requireAdmin(event)
     const supabase = await getAdminSupabaseClient(event)
 
-    // Consultar productos activos
-    const { data: products } = await supabase.from('products').select('id, name, price, image_url')
+    const [
+      { data: products },
+      { data: mappings },
+      { data: packagings },
+      { data: directRecipes }
+    ] = await Promise.all([
+      supabase.from('products').select('id, name, price, image_url'),
+      supabase.from('product_recipe_mappings').select(`
+        product_id,
+        units_contained,
+        recipe_yields (
+          yield_units,
+          base_recipes (
+            base_recipe_items (
+              quantity_used,
+              raw_materials ( id, name, unit, stock )
+            )
+          )
+        )
+      `),
+      supabase.from('product_packaging_items').select(`
+        product_id,
+        quantity_used,
+        raw_materials ( id, name, unit, stock )
+      `),
+      supabase.from('recipe_items').select(`
+        product_id,
+        quantity_used,
+        raw_materials ( id, name, unit, stock )
+      `)
+    ])
 
     if (!products || products.length === 0) {
-      return { success: true, data: [] }
+      return { success: true, data: {} as Record<number, {
+        product_id: number
+        status: 'out_of_materials' | 'low_materials' | 'ok' | 'no_recipe'
+        producible_units: number | null
+        limiting_material: { material_name: string; unit: string; required: number; available: number } | null
+        critical_materials: Array<{ material_name: string; unit: string; required: number; available: number }>
+      }>, items: [] }
     }
 
-    const atRiskList: Array<{
+    type MaterialRef = { id: number; name: string | null; unit: string | null; stock: number | null } | null
+
+    const mappingByProduct = new Map<number, typeof mappings extends Array<infer T> | null ? T : never>()
+    for (const m of mappings || []) {
+      mappingByProduct.set(Number(m.product_id), m)
+    }
+
+    const packagingsByProduct = new Map<number, Array<{ quantity_used: number; raw_materials: MaterialRef }>>()
+    for (const pkg of packagings || []) {
+      const pid = Number(pkg.product_id)
+      const list = packagingsByProduct.get(pid) || []
+      list.push({
+        quantity_used: Number(pkg.quantity_used ?? 0),
+        raw_materials: pkg.raw_materials as MaterialRef
+      })
+      packagingsByProduct.set(pid, list)
+    }
+
+    const directByProduct = new Map<number, Array<{ quantity_used: number; raw_materials: MaterialRef }>>()
+    for (const dr of directRecipes || []) {
+      const pid = Number(dr.product_id)
+      const list = directByProduct.get(pid) || []
+      list.push({
+        quantity_used: Number(dr.quantity_used ?? 0),
+        raw_materials: dr.raw_materials as MaterialRef
+      })
+      directByProduct.set(pid, list)
+    }
+
+    const capacityMap: Record<number, {
+      product_id: number
+      status: 'out_of_materials' | 'low_materials' | 'ok' | 'no_recipe'
+      producible_units: number | null
+      limiting_material: { material_name: string; unit: string; required: number; available: number } | null
+      critical_materials: Array<{ material_name: string; unit: string; required: number; available: number }>
+    }> = {}
+
+    const detailedItems: Array<{
       product_id: number
       product_name: string
       price: number
       image_url: string | null
+      status: 'out_of_materials' | 'low_materials' | 'ok' | 'no_recipe'
+      producible_units: number | null
+      limiting_material: { material_name: string; unit: string; required: number; available: number } | null
       critical_materials: Array<{ material_name: string; unit: string; required: number; available: number }>
     }> = []
 
     for (const prod of products) {
-      const critical: Array<{ material_name: string; unit: string; required: number; available: number }> = []
-
-      // 1. Verificar si usa tanda porcionada
-      const { data: mapping } = await supabase
-        .from('product_recipe_mappings')
-        .select(`
-          units_contained,
-          recipe_yields (
-            yield_units,
-            base_recipes (
-              base_recipe_items (
-                quantity_used,
-                raw_materials ( id, name, unit, stock )
-              )
-            )
-          )
-        `)
-        .eq('product_id', prod.id)
-        .maybeSingle()
+      const reqs: Array<{ material_name: string; unit: string; required: number; available: number }> = []
+      const mapping = mappingByProduct.get(prod.id)
 
       if (mapping && mapping.recipe_yields) {
         const yld = mapping.recipe_yields as {
@@ -646,7 +708,7 @@ export class BatchRecipeService {
           base_recipes: {
             base_recipe_items: Array<{
               quantity_used: number
-              raw_materials: { id: number; name: string | null; unit: string | null; stock: number | null } | null
+              raw_materials: MaterialRef
             }>
           } | null
         }
@@ -657,76 +719,72 @@ export class BatchRecipeService {
         for (const it of batchItems) {
           const mat = it.raw_materials
           if (!mat) continue
-          const required = Number((Number(it.quantity_used) * fraction).toFixed(4))
-          const available = Number(mat.stock ?? 0)
-          if (available < required) {
-            critical.push({
-              material_name: mat.name || 'Insumo',
-              unit: mat.unit || 'g',
-              required,
-              available
-            })
-          }
-        }
-      }
-
-      // 2. Verificar empaques directos
-      const { data: packagings } = await supabase
-        .from('product_packaging_items')
-        .select(`
-          quantity_used,
-          raw_materials ( id, name, unit, stock )
-        `)
-        .eq('product_id', prod.id)
-
-      for (const pkg of packagings || []) {
-        const mat = pkg.raw_materials as { id: number; name: string | null; unit: string | null; stock: number | null } | null
-        if (!mat) continue
-        const required = Number(pkg.quantity_used)
-        const available = Number(mat.stock ?? 0)
-        if (available < required) {
-          critical.push({
-            material_name: mat.name || 'Empaque',
-            unit: mat.unit || 'und',
-            required,
-            available
+          reqs.push({
+            material_name: mat.name || 'Insumo',
+            unit: mat.unit || 'g',
+            required: Number((Number(it.quantity_used) * fraction).toFixed(4)),
+            available: Number(mat.stock ?? 0)
           })
         }
       }
 
-      // 3. Si no tiene tanda ni empaque, verificar si tiene receta directa tradicional
-      if (!mapping && (!packagings || packagings.length === 0)) {
-        const { data: directRecipes } = await supabase
-          .from('recipe_items')
-          .select('quantity_used, raw_materials(id, name, unit, stock)')
-          .eq('product_id', prod.id)
+      const prodPackagings = packagingsByProduct.get(prod.id) || []
+      for (const pkg of prodPackagings) {
+        const mat = pkg.raw_materials
+        if (!mat) continue
+        reqs.push({
+          material_name: mat.name || 'Empaque',
+          unit: mat.unit || 'und',
+          required: Number(pkg.quantity_used),
+          available: Number(mat.stock ?? 0)
+        })
+      }
 
-        for (const dr of directRecipes || []) {
-          const mat = dr.raw_materials as { id: number; name: string | null; unit: string | null; stock: number | null } | null
+      if (!mapping && prodPackagings.length === 0) {
+        const prodDirect = directByProduct.get(prod.id) || []
+        for (const dr of prodDirect) {
+          const mat = dr.raw_materials
           if (!mat) continue
-          const required = Number(dr.quantity_used ?? 0)
-          const available = Number(mat.stock ?? 0)
-          if (available < required) {
-            critical.push({
-              material_name: mat.name || 'Insumo directo',
-              unit: mat.unit || 'g',
-              required,
-              available
-            })
-          }
+          reqs.push({
+            material_name: mat.name || 'Insumo directo',
+            unit: mat.unit || 'g',
+            required: Number(dr.quantity_used ?? 0),
+            available: Number(mat.stock ?? 0)
+          })
         }
       }
 
-      if (critical.length > 0) {
-        atRiskList.push({
-          product_id: prod.id,
-          product_name: prod.name,
-          price: Number(prod.price) || 0,
-          image_url: prod.image_url,
-          critical_materials: critical
-        })
+      const computed = this.computeProductCapacity(reqs)
+      const entry = {
+        product_id: prod.id,
+        ...computed
       }
+      capacityMap[prod.id] = entry
+      detailedItems.push({
+        product_id: prod.id,
+        product_name: prod.name,
+        price: Number(prod.price) || 0,
+        image_url: prod.image_url,
+        ...computed
+      })
     }
+
+    return {
+      success: true,
+      data: capacityMap,
+      items: detailedItems
+    }
+  }
+
+  /**
+   * Evalúa qué productos comerciales están sin insumos (0) o por agotarse (1-2 unidades posibles).
+   * Sirve para el panel del Dashboard Administrativo.
+   */
+  static async getAtRiskProducts(event: H3Event, requestId?: string) {
+    const result = await this.getProductsProductionCapacity(event, requestId)
+    const atRiskList = result.items
+      .filter((item) => item.status === 'out_of_materials' || item.status === 'low_materials')
+      .sort((a, b) => (a.producible_units ?? 0) - (b.producible_units ?? 0))
 
     return {
       success: true,

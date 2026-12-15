@@ -90,7 +90,6 @@ watch(
       activeSubTab.value = 'products'
       fetchRecipe()
       publishData.value.price = Number(newVal.price) || 0
-      publishData.value.stock = Number(newVal.stock) || 0
 
       isLoadingComposition.value = true
       activeProductComposition.value = await fetchProductComposition(newVal.id)
@@ -794,17 +793,6 @@ function prevBatchesPage() {
             </div>
           </div>
 
-          <div class="flex items-center gap-1.5">
-            <label class="text-[10px] font-bold uppercase tracking-wider text-brand-primary/80">Stock</label>
-            <input 
-              v-model="publishData.stock"
-              type="number" 
-              min="0"
-              required
-              class="w-16 px-2 py-1.5 bg-brand-cream/60 rounded-lg border border-brand-primary/20 text-xs font-bold text-brand-secondary text-center focus:outline-none focus:border-brand-primary"
-            />
-          </div>
-
           <button 
             @click="handlePublishProduct(false)" 
             :disabled="isPublishing" 
@@ -845,17 +833,6 @@ function prevBatchesPage() {
                 required
                 class="w-20 px-2 py-1.5 bg-brand-cream/60 rounded-lg border border-brand-primary/20 text-xs font-bold text-brand-secondary focus:outline-none focus:border-brand-primary"
                 placeholder="Precio"
-              />
-            </div>
-
-            <div class="flex items-center gap-1">
-              <label class="text-[10px] font-bold uppercase text-brand-primary/80">Stock</label>
-              <input 
-                v-model="publishData.stock"
-                type="number" 
-                min="0"
-                required
-                class="w-14 px-1.5 py-1.5 bg-brand-cream/60 rounded-lg border border-brand-primary/20 text-xs font-bold text-brand-secondary text-center focus:outline-none focus:border-brand-primary"
               />
             </div>
 

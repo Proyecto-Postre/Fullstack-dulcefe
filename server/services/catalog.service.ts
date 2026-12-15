@@ -7,7 +7,6 @@ import { getAdminSupabaseClient } from '../utils/server-supabase'
 export interface CreateProductInput {
   name: string
   price: number
-  stock?: number
   image_url?: string | null
   description?: string | null
   is_featured?: boolean | null
@@ -16,12 +15,13 @@ export interface CreateProductInput {
   portions?: number | null
   parent_product_id?: number | null
   variant_label?: string | null
+  is_available?: boolean | null
+  is_visible?: boolean | null
 }
 
 export interface UpdateProductInput {
   name?: string
   price?: number
-  stock?: number
   image_url?: string | null
   description?: string | null
   is_featured?: boolean | null
@@ -30,6 +30,8 @@ export interface UpdateProductInput {
   portions?: number | null
   parent_product_id?: number | null
   variant_label?: string | null
+  is_available?: boolean | null
+  is_visible?: boolean | null
 }
 
 export interface CreateCategoryInput {
@@ -55,7 +57,6 @@ export class CatalogService {
     const insertPayload: Record<string, unknown> = {
       name: dto.name.trim(),
       price: Number(dto.price),
-      stock: Number(dto.stock ?? 0),
       image_url: dto.image_url || null
     }
     if (dto.description !== undefined) {
@@ -78,6 +79,12 @@ export class CatalogService {
     }
     if (dto.variant_label !== undefined) {
       insertPayload.variant_label = dto.variant_label ? dto.variant_label.trim() : null
+    }
+    if (dto.is_available !== undefined) {
+      insertPayload.is_available = Boolean(dto.is_available)
+    }
+    if (dto.is_visible !== undefined) {
+      insertPayload.is_visible = Boolean(dto.is_visible)
     }
 
     const { data, error } = await supabase
@@ -119,7 +126,6 @@ export class CatalogService {
     const updatePayload: Record<string, unknown> = {}
     if (dto.name !== undefined) updatePayload.name = dto.name.trim()
     if (dto.price !== undefined) updatePayload.price = Number(dto.price)
-    if (dto.stock !== undefined) updatePayload.stock = Number(dto.stock)
     if (dto.image_url !== undefined) updatePayload.image_url = dto.image_url
     if (dto.description !== undefined) {
       updatePayload.description = dto.description ? dto.description.trim() : null
@@ -139,6 +145,12 @@ export class CatalogService {
     }
     if (dto.variant_label !== undefined) {
       updatePayload.variant_label = dto.variant_label ? dto.variant_label.trim() : null
+    }
+    if (dto.is_available !== undefined) {
+      updatePayload.is_available = Boolean(dto.is_available)
+    }
+    if (dto.is_visible !== undefined) {
+      updatePayload.is_visible = Boolean(dto.is_visible)
     }
 
     const { data, error } = await supabase

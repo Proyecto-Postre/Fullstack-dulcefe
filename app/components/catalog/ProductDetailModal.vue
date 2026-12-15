@@ -214,23 +214,21 @@ onBeforeUnmount(() => {
   }
 })
 
-const maxStock = computed(() => {
-  if (!activeProduct.value) return 0
-  const stock = Number(activeProduct.value.stock)
-  return isNaN(stock) ? 99 : Math.max(0, stock)
-})
+const maxOrderQuantity = 99
+
+const isPaused = computed(() => activeProduct.value?.is_available === false)
 
 const isAvailable = computed(() => {
-  return activeProduct.value && maxStock.value > 0 && Number(activeProduct.value.price) > 0
+  return Boolean(activeProduct.value && Number(activeProduct.value.price) > 0 && !isPaused.value)
 })
 
 function increment() {
   if (!activeProduct.value) return
-  if (quantity.value < maxStock.value) {
+  if (quantity.value < maxOrderQuantity) {
     quantity.value++
   } else {
-    toast.info('Límite de disponibilidad', {
-      description: `Disponemos de ${maxStock.value} unidades para entrega inmediata.`
+    toast.info('Límite por pedido', {
+      description: `Para pedidos mayores a ${maxOrderQuantity} unidades, contáctanos por WhatsApp.`
     })
   }
 }
@@ -378,7 +376,7 @@ async function copyProductShareLink() {
               class="absolute top-4 left-4 bg-brand-secondary/95 backdrop-blur-md text-white text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider flex items-center gap-1.5 shadow-soft-sm"
             >
               <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-              <span>Agotado por hoy</span>
+              <span>{{ isPaused ? 'No disponible por el momento' : 'Agotado por hoy' }}</span>
             </div>
           </div>
 
@@ -469,7 +467,7 @@ async function copyProductShareLink() {
                     @click="increment"
                     type="button"
                     class="w-8 h-8 rounded-full flex items-center justify-center text-brand-secondary hover:bg-surface hover:shadow-xs transition-all active:scale-90 cursor-pointer disabled:opacity-40"
-                    :disabled="!isAvailable || quantity >= maxStock"
+                    :disabled="!isAvailable || quantity >= maxOrderQuantity"
                     aria-label="Aumentar cantidad"
                   >
                     <Icon name="lucide:plus" class="w-3.5 h-3.5" />
@@ -484,7 +482,7 @@ async function copyProductShareLink() {
                   class="flex-1 py-3.5 px-6 rounded-full bg-brand-primary hover:bg-brand-secondary text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-soft-sm hover:shadow-soft-md transition-all active:scale-95 cursor-pointer disabled:bg-brand-cream/80 disabled:text-brand-primary/40 disabled:cursor-not-allowed"
                 >
                   <Icon name="lucide:shopping-bag" class="w-4 h-4" />
-                  <span>{{ isAvailable ? `Agregar (S/ ${(Number((activeProduct || product).price) * quantity).toFixed(2)})` : 'Agotado por hoy' }}</span>
+                  <span>{{ isAvailable ? `Agregar (S/ ${(Number((activeProduct || product).price) * quantity).toFixed(2)})` : (isPaused ? 'No disponible por el momento' : 'Agotado por hoy') }}</span>
                 </button>
               </div>
             </div>

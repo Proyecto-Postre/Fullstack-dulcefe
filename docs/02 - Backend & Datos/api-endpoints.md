@@ -127,8 +127,9 @@ Rutas con namespace dedicado que delegan a `CatalogService`, `InventoryService` 
 
 ---
 
-## 📈 13. Módulo: Monitoreo & Dashboard Vitrina (`/api/admin/dashboard`) [Fase 7]
-* [[GET-api-admin-dashboard-at-risk-products|GET /api/admin/dashboard/at-risk-products]] — 🔒 Análisis predictivo de cuellos de botella de insumos y stock virtual máximo horneable para prevención de quiebres en vitrina.
+## 📈 13. Módulo: Monitoreo & Dashboard Vitrina (`/api/admin/dashboard` y `/api/admin/products/production-capacity`) [Fases 7–8]
+* [[GET-api-admin-dashboard-at-risk-products|GET /api/admin/dashboard/at-risk-products]] — Análisis predictivo de productos sin insumos (`0`) o por agotarse (`1–2` pedidos posibles) para prevención de quiebres en vitrina.
+* [[GET-api-admin-products-production-capacity|GET /api/admin/products/production-capacity]] — Mapa en lote de capacidad estimada de producción por producto (`out_of_materials`, `low_materials`, `ok`, `no_recipe`) consumido por la Vitrina Comercial administrativa.
 
 ---
 

@@ -56,7 +56,7 @@ export function groupCatalogProducts(products: CatalogProduct[]): CatalogProduct
   const orderedKeys: string[] = []
 
   for (const product of products) {
-    if (!product || !product.name) continue
+    if (!product || !product.name || product.is_visible === false) continue
     const parsed = extractVariantParts(product.name)
     let groupKey: string
     let displayName: string
@@ -209,7 +209,7 @@ export function useCatalog(
     const q = normalizeCatalogText(searchQuery.value)
 
     return list.filter((product: CatalogProduct) => {
-      if (!product || !product.name) return false
+      if (!product || !product.name || product.is_visible === false) return false
       const nameNorm = normalizeCatalogText(product.name)
       const descNorm = normalizeCatalogText(product.description || '')
 
@@ -373,8 +373,12 @@ export function useCatalog(
 
   function handleAddToCart(product: CatalogProduct, quantity: number = 1): void {
     const qty = Math.max(1, quantity)
-    for (let i = 0; i < qty; i++) {
-      cartStore.addToCart(product)
+    const added = cartStore.addToCart(product, qty)
+    if (!added) {
+      toast.error('Producto no disponible', {
+        description: `${product.name} no está disponible por el momento.`
+      })
+      return
     }
     toast.success('¡Agregado al pedido!', {
       description: `${qty > 1 ? `${qty}x ` : ''}${product.name} — S/ ${(Number(product.price) * qty).toFixed(2)}`
