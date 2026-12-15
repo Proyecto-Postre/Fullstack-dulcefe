@@ -753,7 +753,7 @@ async function toggleProductFlag(item: ProductRow, field: "is_available" | "is_v
                   </div>
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5 flex-wrap">
-                      <h4 class="font-bold text-sm text-[#2A321B] truncate leading-snug">{{ group.primaryProduct.name }}</h4>
+                      <h4 class="font-bold text-sm text-[#2A321B] break-words leading-snug">{{ group.primaryProduct.name }}</h4>
                       <span 
                         v-if="group.primaryProduct.is_featured" 
                         class="inline-flex items-center gap-1 text-[9px] font-bold text-amber-800 bg-amber-50 border border-amber-300/80 px-1.5 py-0.2 rounded-md shrink-0 shadow-2xs"
@@ -862,7 +862,7 @@ async function toggleProductFlag(item: ProductRow, field: "is_available" | "is_v
                   </div>
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5 flex-wrap">
-                      <h4 class="font-bold text-sm text-[#2A321B] truncate leading-snug">{{ group.displayName }}</h4>
+                      <h4 class="font-bold text-sm text-[#2A321B] break-words leading-snug">{{ group.displayName }}</h4>
                       <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#4A5D23]/10 text-[#4A5D23] border border-[#4A5D23]/15 shrink-0">
                         {{ group.variants.length }} pres.
                       </span>
@@ -874,15 +874,6 @@ async function toggleProductFlag(item: ProductRow, field: "is_available" | "is_v
                 </div>
 
                 <div class="flex items-center gap-2 shrink-0">
-                  <span
-                    :title="getGroupCapacityBadge(group).title"
-                    :class="[
-                      'inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border',
-                      getGroupCapacityBadge(group).badgeClass
-                    ]"
-                  >
-                    {{ getGroupCapacityBadge(group).label }}
-                  </span>
                   <Icon
                     name="lucide:chevron-down"
                     :class="['w-4 h-4 text-[#4A5D23] transition-transform duration-200', isGroupExpanded(group.key) ? 'rotate-180' : '']"
