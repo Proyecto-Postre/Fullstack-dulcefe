@@ -13,7 +13,8 @@ const adminModules: { id: AdminTab; label: string; icon: string; desc: string }[
   { id: 'materials', label: 'Almacén de Insumos', icon: 'lucide:scale', desc: 'Control de materias primas' },
   { id: 'recipes', label: 'Escandallo', icon: 'lucide:calculator', desc: 'Fichas técnicas y costos' },
   { id: 'orders', label: 'Gestión de Pedidos', icon: 'lucide:clipboard-list', desc: 'Kanban comercial y comprobantes' },
-  { id: 'audit', label: 'Auditorías', icon: 'lucide:shield-check', desc: 'Movimientos, bitácora y mermas' }
+  { id: 'audit', label: 'Auditorías', icon: 'lucide:shield-check', desc: 'Movimientos, bitácora y mermas' },
+  { id: 'settings', label: 'Configuración', icon: 'lucide:settings', desc: 'Entregas, pagos y reglas de tienda' }
 ]
 
 function selectModule(tab: AdminTab) {

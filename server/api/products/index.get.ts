@@ -1,18 +1,17 @@
 import { serverSupabaseClient } from '#supabase/server'
 import type { Database } from '~/types/database.types'
+import { SettingsService } from '../../services/settings.service'
+import { BatchRecipeService } from '../../services/batch-recipe.service'
 
 export default defineEventHandler(async (event) => {
-  // 1. Conectamos con el cliente de Supabase del entorno
   const supabase = await serverSupabaseClient<Database>(event)
 
-  // 2. Hacemos la consulta: "Tráeme todas las columnas de la tabla products ordenadas por fecha"
   const { data: products, error } = await supabase
     .from('products')
     .select('*')
     .order('created_at', { ascending: false })
     .order('id', { ascending: true })
 
-  // 3. Si algo falla en la base de datos, arrojamos error
   if (error) {
     throw createError({
       statusCode: 500,
@@ -20,10 +19,28 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // 4. Devolvemos el paquete listo para que el Frontend de Vue lo dibuje
+  let finalProducts = products || []
+
+  // Modo estricto: marcar como no disponibles los productos sin insumos suficientes en almacén
+  try {
+    const settings = await SettingsService.getFullSettingsServer(event)
+    if (settings.commerce.auto_disable_without_materials && finalProducts.length > 0) {
+      const capacity = await BatchRecipeService.computeCatalogCapacityInternal(event)
+      finalProducts = finalProducts.map((p) => {
+        const cap = capacity.data[p.id]
+        if (cap && cap.status === 'out_of_materials') {
+          return { ...p, is_available: false }
+        }
+        return p
+      })
+    }
+  } catch {
+    // Si falla el cálculo de capacidad, se devuelve el catálogo sin modificar
+  }
+
   return {
     success: true,
-    count: products?.length || 0,
-    data: products
+    count: finalProducts.length,
+    data: finalProducts
   }
 })

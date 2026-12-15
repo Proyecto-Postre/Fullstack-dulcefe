@@ -4,12 +4,24 @@ import type { CheckoutMode, CheckoutFormData, DeliverySlot } from '~/types/check
 import CustomDatePicker from '~/components/ui/CustomDatePicker.vue'
 import CustomTimePicker from '~/components/ui/CustomTimePicker.vue'
 import UiCustomSelect, { type SelectOption } from '~/components/ui/CustomSelect.vue'
+import { useStoreSettings } from '~/composables/useStoreSettings'
 
-const slotOptions: SelectOption[] = [
-  { label: 'Mañana: 08:00 AM - 10:00 AM', value: 'morning', sublabel: 'Antes de oficina / entrega matutina' },
-  { label: 'Noche: 07:00 PM - 10:00 PM', value: 'night', sublabel: 'Retorno a casa / motorizado nocturno' },
-  { label: 'En el día: Previa coordinación por WhatsApp', value: 'special', sublabel: 'Entrega en ruta o despacho desde taller' }
-]
+const { settings: storeSettings } = useStoreSettings()
+
+const slotOptions = computed<SelectOption[]>(() => {
+  const slots = storeSettings.value.delivery.slots
+  const list: SelectOption[] = []
+  if (slots.morning.enabled) {
+    list.push({ label: slots.morning.label, value: 'morning', sublabel: slots.morning.sublabel })
+  }
+  if (slots.night.enabled) {
+    list.push({ label: slots.night.label, value: 'night', sublabel: slots.night.sublabel })
+  }
+  if (slots.special.enabled) {
+    list.push({ label: slots.special.label, value: 'special', sublabel: slots.special.sublabel })
+  }
+  return list
+})
 
 const props = defineProps<{
   mode: CheckoutMode
@@ -28,47 +40,57 @@ if (!props.formData.deliverySlot) {
   props.formData.deliverySlot = 'morning'
 }
 
-// Calcular fecha minima de entrega (regla de corte a las 4:30 PM / 16:30)
+// Calcular fecha minima de entrega según hora de corte y días configurados
 const minDeliveryDate = computed<Date>(() => {
-  if (props.formData.isCustomSchedule) {
+  if (props.formData.isCustomSchedule && storeSettings.value.delivery.allow_custom_schedule) {
     const today = new Date()
     today.setHours(0, 0, 0, 0)
     return today
   }
 
   const now = new Date()
-  const cutoffHour = 16
-  const cutoffMinute = 30
-  const isAfterCutoff = now.getHours() > cutoffHour || (now.getHours() === cutoffHour && now.getMinutes() >= cutoffMinute)
-  
-  // Si entra antes de las 4:30 PM: 36h a 48h (+2 dias)
-  // Si entra despues de las 4:30 PM: salta un dia mas (+3 dias)
-  const daysToAdd = isAfterCutoff ? 3 : 2
+  const [cutH = 16, cutM = 30] = (storeSettings.value.delivery.cutoff_time || '16:30').split(':').map(Number)
+  const isAfterCutoff = now.getHours() > cutH || (now.getHours() === cutH && now.getMinutes() >= cutM)
+
+  const daysToAdd = isAfterCutoff
+    ? Number(storeSettings.value.delivery.lead_days_after_cutoff ?? 3)
+    : Number(storeSettings.value.delivery.lead_days_before_cutoff ?? 2)
   const minDate = new Date(now)
-  minDate.setDate(minDate.getDate() + daysToAdd)
+  minDate.setDate(minDate.getDate() + Math.max(0, daysToAdd))
   minDate.setHours(0, 0, 0, 0)
   return minDate
 })
 
+const leadDaysBadgeText = computed(() => {
+  const before = storeSettings.value.delivery.lead_days_before_cutoff
+  const after = storeSettings.value.delivery.lead_days_after_cutoff
+  if (before === after) return `Anticipación: ${before}d`
+  return `Anticipación: ${before}-${after} días`
+})
+
 function setDeliverySlot(slot: DeliverySlot) {
   props.formData.deliverySlot = slot
-  if (slot === 'morning') {
-    props.formData.deliveryTime = '08:00 - 10:00'
-  } else if (slot === 'night') {
-    props.formData.deliveryTime = '19:00 - 22:00'
-  } else {
-    props.formData.deliveryTime = 'Por coordinar'
-  }
+  props.formData.deliveryTime = storeSettings.value.delivery.slots[slot]?.time_range || 'Por coordinar'
 }
 
-// Sincronizar deliveryTime al cambiar slot o checkbox de horario especial
+// Sincronizar deliveryTime al cambiar slot y desactivar horario especial si el admin lo apagó
 watch(() => props.formData.deliverySlot, (slot) => {
   if (!props.formData.isCustomSchedule) {
-    if (slot === 'morning') props.formData.deliveryTime = '08:00 - 10:00'
-    else if (slot === 'night') props.formData.deliveryTime = '19:00 - 22:00'
-    else props.formData.deliveryTime = 'Por coordinar'
+    props.formData.deliveryTime = storeSettings.value.delivery.slots[slot]?.time_range || 'Por coordinar'
   }
 })
+
+watch(() => storeSettings.value.delivery.allow_custom_schedule, (allowed) => {
+  if (!allowed && props.formData.isCustomSchedule) {
+    props.formData.isCustomSchedule = false
+  }
+}, { immediate: true })
+
+watch(slotOptions, (opts) => {
+  if (opts.length > 0 && !opts.some((o) => o.value === props.formData.deliverySlot)) {
+    setDeliverySlot(opts[0]!.value as DeliverySlot)
+  }
+}, { immediate: true })
 </script>
 
 <template>
@@ -98,7 +120,7 @@ watch(() => props.formData.deliverySlot, (slot) => {
 
       <div>
         <label for="checkout-customer-phone" class="block text-[11px] sm:text-xs font-bold text-[#4A5D23] uppercase tracking-wider mb-1 sm:mb-1.5 flex justify-between items-center">
-          <span>Telefono (WhatsApp) <span v-if="mode === 'direct'" class="text-status-danger">*</span></span>
+          <span>Telefono (WhatsApp) <span v-if="mode === 'direct' || storeSettings.delivery.require_phone_in_chat_mode" class="text-status-danger">*</span></span>
           <span v-if="formData.phone && formData.phone.length === 9 && formData.phone.startsWith('9')" class="text-[10px] sm:text-[11px] font-bold text-emerald-600 flex items-center gap-1">
             <Icon name="lucide:check-circle-2" class="w-3.5 h-3.5" /> 9 digitos
           </span>
@@ -152,7 +174,26 @@ watch(() => props.formData.deliverySlot, (slot) => {
         <label for="checkout-customer-meeting-point" class="block text-[11px] sm:text-xs font-bold text-[#4A5D23] uppercase tracking-wider mb-1 sm:mb-1.5">
           Punto de Encuentro Acordado <span class="text-status-danger">*</span>
         </label>
+        <!-- Puntos sugeridos / permitidos configurados -->
+        <div v-if="storeSettings.delivery.allowed_meeting_points.length" class="flex flex-wrap gap-1.5 mb-1.5">
+          <button
+            v-for="pt in storeSettings.delivery.allowed_meeting_points"
+            :key="pt"
+            type="button"
+            @click="formData.meetingPointDetails = pt"
+            :class="[
+              'px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer',
+              formData.meetingPointDetails === pt
+                ? 'bg-[#4A5D23] text-white border-[#4A5D23]'
+                : 'bg-[#F4F1E1]/70 text-[#2A321B] border-[#4A5D23]/20 hover:border-[#4A5D23]'
+            ]"
+          >
+            {{ pt }}
+          </button>
+        </div>
+
         <input
+          v-if="storeSettings.delivery.allow_custom_meeting_point || storeSettings.delivery.allowed_meeting_points.length === 0"
           id="checkout-customer-meeting-point"
           v-model="formData.meetingPointDetails"
           type="text"
@@ -164,7 +205,7 @@ watch(() => props.formData.deliverySlot, (slot) => {
         <p class="text-[11px] sm:text-xs text-[#4A5D23]/80 flex items-start gap-1.5 font-medium leading-snug">
           <Icon name="lucide:info" class="w-3.5 h-3.5 shrink-0 mt-0.5" />
           <span>
-            Sin costo previa coordinacion para pedidos de facil transporte. Pedidos grandes requieren un costo de envio y se coordinan por WhatsApp.
+            {{ storeSettings.delivery.meeting_point_notice }}
           </span>
         </p>
       </div>
@@ -175,12 +216,14 @@ watch(() => props.formData.deliverySlot, (slot) => {
           <div>
             <label for="checkout-delivery-date" class="block text-[11px] sm:text-xs font-bold text-[#4A5D23] uppercase tracking-wider mb-1 sm:mb-1.5 flex items-center justify-between">
               <span>Fecha de Entrega</span>
-              <span class="text-[10px] sm:text-[11px] text-[#4A5D23]/70 font-normal">Anticipacion: 36h-48h</span>
+              <span class="text-[10px] sm:text-[11px] text-[#4A5D23]/70 font-normal">{{ leadDaysBadgeText }}</span>
             </label>
             <CustomDatePicker
               id="checkout-delivery-date"
               v-model="formData.deliveryDate"
               :min-date="minDeliveryDate"
+              :disabled-weekdays="storeSettings.delivery.disabled_weekdays"
+              :blocked-dates="storeSettings.delivery.blocked_dates"
             />
           </div>
 
@@ -207,7 +250,7 @@ watch(() => props.formData.deliverySlot, (slot) => {
         </div>
 
         <!-- Casilla de excepcion para horario especial o fecha anticipada -->
-        <div class="bg-[#F4F1E1]/30 p-2.5 sm:p-3.5 rounded-xl sm:rounded-2xl border border-[#4A5D23]/15 space-y-2">
+        <div v-if="storeSettings.delivery.allow_custom_schedule" class="bg-[#F4F1E1]/30 p-2.5 sm:p-3.5 rounded-xl sm:rounded-2xl border border-[#4A5D23]/15 space-y-2">
           <label class="flex items-start gap-2.5 sm:gap-3 cursor-pointer">
             <input
               type="checkbox"
@@ -237,10 +280,10 @@ watch(() => props.formData.deliverySlot, (slot) => {
         </div>
 
         <!-- Alerta informativa compacta sobre motorizado y entregas diurnas -->
-        <div class="p-2.5 sm:p-3 bg-brand-primary/5 rounded-xl sm:rounded-2xl border border-brand-primary/10 flex items-start gap-2 sm:gap-2.5">
+        <div v-if="storeSettings.delivery.delivery_info_notice" class="p-2.5 sm:p-3 bg-brand-primary/5 rounded-xl sm:rounded-2xl border border-brand-primary/10 flex items-start gap-2 sm:gap-2.5">
           <Icon name="lucide:info" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#4A5D23] shrink-0 mt-0.5" />
           <p class="text-[11px] sm:text-xs text-[#2A321B]/80 leading-snug font-medium">
-            Entregas de lunes a viernes se pueden coordinar vía motorizado por WhatsApp según disponibilidad.
+            {{ storeSettings.delivery.delivery_info_notice }}
           </p>
         </div>
       </div>

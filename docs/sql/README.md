@@ -37,6 +37,7 @@
 | **21** | [`20261211124500_ensure_product_images_bucket.sql`](file:///c:/Users/PRUEBA/Documents/Visual%20Proyects/Fullstack-dulcefe/supabase/migrations/20261211124500_ensure_product_images_bucket.sql) | Storage / Catálogo | Creación/sincronización idempotente del bucket público `product_images` (límite 2 MB, JPEG/PNG/WEBP) y políticas RLS de escritura (`INSERT`/`UPDATE`/`DELETE`) restringidas a `public.is_admin()`. |
 | **22** | [`20261214195000_add_product_availability_and_visibility.sql`](file:///d:/Antigravity%20Proyects/ProyectoPostre/fullstack_dulcefe/supabase/migrations/20261214195000_add_product_availability_and_visibility.sql) | Catálogo / Estado | Columnas booleanas `is_available` (pausa temporal) e `is_visible` (ocultamiento al público) en `products` con índice compuesto para el catálogo. |
 | **23** | [`20261215050000_drop_products_stock.sql`](file:///d:/Antigravity%20Proyects/ProyectoPostre/fullstack_dulcefe/supabase/migrations/20261215050000_drop_products_stock.sql) | Catálogo / A Pedido | Eliminación de la columna obsoleta `stock` en `products`; el inventario real se controla en `raw_materials.stock` y la disponibilidad comercial en `is_available`. |
+| **24** | [`20261215130000_create_store_settings.sql`](file:///c:/Users/PRUEBA/Documents/Visual%20Proyects/Fullstack-dulcefe/supabase/migrations/20261215130000_create_store_settings.sql) | Configuración ERP | Tabla singleton `public.store_settings` con RLS exclusivo de administradores para gestionar tienda, entregas, horarios, pagos, límites comerciales, KDS y alertas. |
 
 ---
 

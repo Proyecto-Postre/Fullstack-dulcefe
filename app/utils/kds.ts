@@ -49,10 +49,17 @@ export interface BatchIngredientSummary {
  * @param deliveryTime Hora HH:mm
  * @param nowTimestamp Timestamp opcional para pruebas
  */
+export interface KdsUrgencyOptions {
+  urgentMinutes?: number
+  warningMinutes?: number
+  defaultDeliveryTime?: string
+}
+
 export function calculateDeliveryUrgency(
   deliveryDate: string | null,
   deliveryTime: string | null,
-  nowTimestamp?: number
+  nowTimestamp?: number,
+  options?: KdsUrgencyOptions
 ): UrgencyInfo {
   if (!deliveryDate) {
     return {
@@ -63,13 +70,18 @@ export function calculateDeliveryUrgency(
     }
   }
 
-  const timeStr = deliveryTime || '18:00'
+  const rawTime = deliveryTime || options?.defaultDeliveryTime || '18:00'
+  // Si viene un rango como "08:00 - 10:00", tomar la hora de inicio para cálculo ISO válido
+  const rangeMatch = rawTime.match(/(\d{2}:\d{2})/)
+  const timeStr = rangeMatch ? rangeMatch[1]! : '18:00'
   // Construir fecha en formato ISO para Lima (UTC-5)
   const targetIso = `${deliveryDate}T${timeStr}:00-05:00`
   const targetMs = new Date(targetIso).getTime()
   const currentMs = nowTimestamp !== undefined ? nowTimestamp : Date.now()
 
   const diffMinutes = Math.floor((targetMs - currentMs) / (60 * 1000))
+  const urgentLimit = options?.urgentMinutes ?? 120
+  const warningLimit = options?.warningMinutes ?? 240
 
   if (diffMinutes < 0) {
     return {
@@ -80,7 +92,7 @@ export function calculateDeliveryUrgency(
     }
   }
 
-  if (diffMinutes <= 120) {
+  if (diffMinutes <= urgentLimit) {
     return {
       level: 'urgent',
       minutesRemaining: diffMinutes,
@@ -89,7 +101,7 @@ export function calculateDeliveryUrgency(
     }
   }
 
-  if (diffMinutes <= 240) {
+  if (diffMinutes <= warningLimit) {
     return {
       level: 'warning',
       minutesRemaining: diffMinutes,
@@ -109,10 +121,14 @@ export function calculateDeliveryUrgency(
 /**
  * Ordena comandas de taller por hora límite de entrega ascendente (pedidos más urgentes primero).
  */
-export function sortKdsOrdersByUrgency(orders: KdsOrder[], nowMs?: number): KdsOrder[] {
+export function sortKdsOrdersByUrgency(
+  orders: KdsOrder[],
+  nowMs?: number,
+  options?: KdsUrgencyOptions
+): KdsOrder[] {
   return [...orders].sort((a, b) => {
-    const urgA = calculateDeliveryUrgency(a.delivery_date, a.delivery_time, nowMs).minutesRemaining
-    const urgB = calculateDeliveryUrgency(b.delivery_date, b.delivery_time, nowMs).minutesRemaining
+    const urgA = calculateDeliveryUrgency(a.delivery_date, a.delivery_time, nowMs, options).minutesRemaining
+    const urgB = calculateDeliveryUrgency(b.delivery_date, b.delivery_time, nowMs, options).minutesRemaining
     return urgA - urgB
   })
 }
