@@ -16,6 +16,8 @@ export interface CreateProductInput {
   portions?: number | null
   parent_product_id?: number | null
   variant_label?: string | null
+  is_available?: boolean | null
+  is_visible?: boolean | null
 }
 
 export interface UpdateProductInput {
@@ -30,6 +32,8 @@ export interface UpdateProductInput {
   portions?: number | null
   parent_product_id?: number | null
   variant_label?: string | null
+  is_available?: boolean | null
+  is_visible?: boolean | null
 }
 
 export interface CreateCategoryInput {
@@ -78,6 +82,12 @@ export class CatalogService {
     }
     if (dto.variant_label !== undefined) {
       insertPayload.variant_label = dto.variant_label ? dto.variant_label.trim() : null
+    }
+    if (dto.is_available !== undefined) {
+      insertPayload.is_available = Boolean(dto.is_available)
+    }
+    if (dto.is_visible !== undefined) {
+      insertPayload.is_visible = Boolean(dto.is_visible)
     }
 
     const { data, error } = await supabase
@@ -139,6 +149,12 @@ export class CatalogService {
     }
     if (dto.variant_label !== undefined) {
       updatePayload.variant_label = dto.variant_label ? dto.variant_label.trim() : null
+    }
+    if (dto.is_available !== undefined) {
+      updatePayload.is_available = Boolean(dto.is_available)
+    }
+    if (dto.is_visible !== undefined) {
+      updatePayload.is_visible = Boolean(dto.is_visible)
     }
 
     const { data, error } = await supabase

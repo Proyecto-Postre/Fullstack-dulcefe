@@ -180,6 +180,31 @@ async function handleDeleteProduct(id: number | string, name: string): Promise<v
   }
 }
 
+async function toggleProductFlag(item: ProductRow, field: "is_available" | "is_visible"): Promise<void> {
+  const row = item as ProductRow & { is_available?: boolean | null; is_visible?: boolean | null };
+  const currentVal = row[field] !== false;
+  const nextVal = !currentVal;
+
+  row[field] = nextVal;
+
+  try {
+    await $fetch(`/api/products/${item.id}`, {
+      method: "PUT",
+      body: { [field]: nextVal }
+    });
+    if (field === "is_available") {
+      toast.success(nextVal ? `${item.name} marcado como disponible` : `${item.name} marcado como no disponible por el momento`);
+    } else {
+      toast.success(nextVal ? `${item.name} ahora es visible al público` : `${item.name} ocultado del catálogo público`);
+    }
+    emit("refresh");
+  } catch (err: unknown) {
+    row[field] = currentVal;
+    const fetchErr = err as { data?: { statusMessage?: string }; message?: string };
+    toast.error("Error al actualizar estado: " + (fetchErr.data?.statusMessage || fetchErr.message || "Error desconocido"));
+  }
+}
+
 import { getProductIcon } from '~/utils/productIcon'
 </script>
 
@@ -359,6 +384,34 @@ import { getProductIcon } from '~/utils/productIcon'
             </div>
 
             <!-- Pie de la Tarjeta: Barra de Acciones para el Pulgar -->
+            <div class="border-t border-[#4A5D23]/10 bg-[#F4F1E1]/20 px-3.5 py-2 flex items-center justify-between gap-2">
+              <button
+                @click="toggleProductFlag(item, 'is_available')"
+                type="button"
+                :class="[
+                  'px-2.5 py-1 rounded-full text-[10px] font-bold border transition-colors cursor-pointer flex items-center gap-1',
+                  (item as any).is_available !== false
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                ]"
+              >
+                <Icon :name="(item as any).is_available !== false ? 'lucide:check-circle-2' : 'lucide:pause-circle'" class="w-3 h-3" />
+                <span>{{ (item as any).is_available !== false ? 'Disponible' : 'No disp.' }}</span>
+              </button>
+              <button
+                @click="toggleProductFlag(item, 'is_visible')"
+                type="button"
+                :class="[
+                  'px-2.5 py-1 rounded-full text-[10px] font-bold border transition-colors cursor-pointer flex items-center gap-1',
+                  (item as any).is_visible !== false
+                    ? 'bg-white text-[#4A5D23] border-[#4A5D23]/20'
+                    : 'bg-gray-100 text-gray-600 border-gray-300'
+                ]"
+              >
+                <Icon :name="(item as any).is_visible !== false ? 'lucide:eye' : 'lucide:eye-off'" class="w-3 h-3" />
+                <span>{{ (item as any).is_visible !== false ? 'Público' : 'Oculto' }}</span>
+              </button>
+            </div>
             <div class="border-t border-[#4A5D23]/10 bg-[#F4F1E1]/30 grid grid-cols-3 divide-x divide-[#4A5D23]/10">
               <!-- 1. Escandallo -->
               <button
@@ -405,6 +458,7 @@ import { getProductIcon } from '~/utils/productIcon'
                   <th class="py-3.5 px-5 text-[11px] font-bold text-[#4A5D23] uppercase tracking-wider">Producto</th>
                   <th class="py-3.5 px-5 text-[11px] font-bold text-[#4A5D23] uppercase tracking-wider text-right">Precio</th>
                   <th class="py-3.5 px-5 text-[11px] font-bold text-[#4A5D23] uppercase tracking-wider text-center">Stock</th>
+                  <th class="py-3.5 px-5 text-[11px] font-bold text-[#4A5D23] uppercase tracking-wider text-center">Estado</th>
                   <th class="py-3.5 px-5 text-[11px] font-bold text-[#4A5D23] uppercase tracking-wider text-right">Acciones</th>
                 </tr>
               </thead>
@@ -467,6 +521,41 @@ import { getProductIcon } from '~/utils/productIcon'
                     >
                       {{ item.stock ?? 0 }} disp.
                     </span>
+                  </td>
+
+                  <!-- Estado (Disponible / Oculto) -->
+                  <td class="py-3 px-4 text-center">
+                    <div class="inline-flex items-center gap-1.5">
+                      <button
+                        @click="toggleProductFlag(item, 'is_available')"
+                        type="button"
+                        :title="(item as any).is_available !== false ? 'Pausar temporalmente' : 'Reactivar disponibilidad'"
+                        :class="[
+                          'px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer inline-flex items-center gap-1',
+                          (item as any).is_available !== false
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                            : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                        ]"
+                      >
+                        <Icon :name="(item as any).is_available !== false ? 'lucide:check-circle-2' : 'lucide:pause-circle'" class="w-3 h-3" />
+                        <span>{{ (item as any).is_available !== false ? 'Disponible' : 'No disp.' }}</span>
+                      </button>
+
+                      <button
+                        @click="toggleProductFlag(item, 'is_visible')"
+                        type="button"
+                        :title="(item as any).is_visible !== false ? 'Ocultar al público' : 'Mostrar al público'"
+                        :class="[
+                          'px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer inline-flex items-center gap-1',
+                          (item as any).is_visible !== false
+                            ? 'bg-white text-[#4A5D23] border-[#4A5D23]/20 hover:bg-[#F4F1E1]'
+                            : 'bg-gray-100 text-gray-600 border-gray-300 hover:bg-gray-200'
+                        ]"
+                      >
+                        <Icon :name="(item as any).is_visible !== false ? 'lucide:eye' : 'lucide:eye-off'" class="w-3 h-3" />
+                        <span>{{ (item as any).is_visible !== false ? 'Público' : 'Oculto' }}</span>
+                      </button>
+                    </div>
                   </td>
 
                   <!-- Acciones -->

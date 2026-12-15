@@ -15,6 +15,8 @@ export interface CatalogProduct {
   portions?: number | null
   parent_product_id?: number | null
   variant_label?: string | null
+  is_available?: boolean | null
+  is_visible?: boolean | null
   created_at?: string
   updated_at?: string
 }
@@ -46,6 +48,8 @@ export interface ProductFormData {
   portions?: number | string | null
   parent_product_id?: number | string | null
   variant_label?: string | null
+  is_available?: boolean | null
+  is_visible?: boolean | null
 }
 
 export interface ProductUploadResponse {

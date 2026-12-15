@@ -130,7 +130,7 @@ function selectGroupInList(group: CatalogProductGroup) {
 }
 
 const allGroupedProducts = computed<CatalogProductGroup[]>(() => {
-  return groupCatalogProducts(rawProducts.value);
+  return groupCatalogProducts(rawProducts.value.filter(p => p.is_visible !== false));
 });
 
 function getCategoryCount(catId: string): number {
@@ -423,10 +423,10 @@ useSeoMeta({
                               {{ group.displayName }}
                             </p>
                             <span
-                              v-if="group.primaryProduct.stock <= 0"
+                              v-if="group.primaryProduct.is_available === false || group.primaryProduct.stock <= 0"
                               class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-brand-secondary/10 text-brand-secondary/70 shrink-0"
                             >
-                              Agotado
+                              {{ group.primaryProduct.is_available === false ? "No disponible" : "Agotado" }}
                             </span>
                           </div>
                           <p class="text-[11px] text-brand-primary/75 truncate">
@@ -451,16 +451,16 @@ useSeoMeta({
                           @click.stop="handleAddToCart(group.primaryProduct)"
                           type="button"
                           :disabled="
-                            Number(group.primaryProduct.price) <= 0 || group.primaryProduct.stock === 0
+                            Number(group.primaryProduct.price) <= 0 || group.primaryProduct.stock === 0 || group.primaryProduct.is_available === false
                           "
                           :class="[
                             'px-3 py-1.5 rounded-full text-xs font-bold transition-all active:scale-95',
-                            Number(group.primaryProduct.price) > 0 && group.primaryProduct.stock > 0
+                            Number(group.primaryProduct.price) > 0 && group.primaryProduct.stock > 0 && group.primaryProduct.is_available !== false
                               ? 'bg-surface border border-brand-primary/25 text-brand-secondary hover:bg-brand-primary hover:text-white hover:border-brand-primary cursor-pointer'
                               : 'bg-brand-cream/60 text-brand-primary/40 border border-brand-primary/10 cursor-not-allowed',
                           ]"
                         >
-                          {{ group.primaryProduct.stock > 0 ? "+ Añadir" : "Agotado" }}
+                          {{ group.primaryProduct.is_available === false ? "No disp." : (group.primaryProduct.stock > 0 ? "+ Añadir" : "Agotado") }}
                         </button>
                       </div>
                     </div>
@@ -594,25 +594,29 @@ useSeoMeta({
                           type="button"
                           :disabled="
                             Number(selectedListProduct.price) <= 0 ||
-                              selectedListProduct.stock === 0
+                              selectedListProduct.stock === 0 ||
+                              selectedListProduct.is_available === false
                           "
                           :class="[
                             'w-full py-3.5 rounded-full text-sm font-bold flex items-center justify-center gap-2 transition-all shadow-soft-sm active:scale-[0.99]',
                             Number(selectedListProduct.price) > 0 &&
-                              selectedListProduct.stock > 0
+                              selectedListProduct.stock > 0 &&
+                              selectedListProduct.is_available !== false
                               ? 'bg-brand-primary text-white hover:bg-brand-secondary cursor-pointer'
                               : 'bg-brand-cream/80 text-brand-primary/40 border border-brand-primary/10 cursor-not-allowed',
                           ]"
                         >
                           <Icon
-                            v-if="selectedListProduct.stock > 0"
+                            v-if="selectedListProduct.stock > 0 && selectedListProduct.is_available !== false"
                             name="lucide:shopping-bag"
                             class="w-4 h-4"
                           />
                           <span>{{
-                            selectedListProduct.stock > 0
-                              ? "+ Añadir a la Bolsa"
-                              : "Producto Agotado"
+                            selectedListProduct.is_available === false
+                              ? "No disponible por el momento"
+                              : (selectedListProduct.stock > 0
+                                ? "+ Añadir a la Bolsa"
+                                : "Producto Agotado")
                           }}</span>
                         </button>
 

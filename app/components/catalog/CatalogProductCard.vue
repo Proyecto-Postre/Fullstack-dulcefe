@@ -35,6 +35,9 @@ const activeImageUrl = computed<string>(() => {
     ? activeProduct.value.image_url
     : props.imageUrl
 })
+
+const isPaused = computed<boolean>(() => activeProduct.value.is_available === false)
+const isBuyable = computed<boolean>(() => Number(activeProduct.value.price) > 0 && activeProduct.value.stock > 0 && !isPaused.value)
 </script>
 
 <template>
@@ -46,13 +49,13 @@ const activeImageUrl = computed<string>(() => {
       @click="$emit('viewDetail', activeProduct)"
       class="aspect-[4/3] w-full relative overflow-hidden bg-brand-cream/60 shrink-0 cursor-pointer"
     >
-      <!-- Badge de Estado: Solo visible cuando el producto está agotado -->
+      <!-- Badge de Estado: No disponible temporalmente o Agotado -->
       <div 
-        v-if="activeProduct.stock <= 0" 
+        v-if="isPaused || activeProduct.stock <= 0" 
         class="absolute top-1.5 right-1.5 sm:top-2.5 sm:right-2.5 z-20 bg-brand-secondary/90 backdrop-blur-sm text-white text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 sm:px-2 sm:py-0.5 rounded-full uppercase tracking-normal flex items-center gap-1 shadow-soft-sm"
       >
         <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-        <span>Agotado</span>
+        <span>{{ isPaused ? 'No disponible' : 'Agotado' }}</span>
       </div>
 
       <!-- Imagen con zoom al hover -->
@@ -123,19 +126,19 @@ const activeImageUrl = computed<string>(() => {
         <button
           @click.stop="$emit('addToCart', activeProduct)"
           type="button"
-          :disabled="Number(activeProduct.price) <= 0 || activeProduct.stock === 0"
+          :disabled="!isBuyable"
           :class="[
             'h-7 sm:h-8.5 md:h-9 px-2 sm:px-3 md:px-3.5 rounded-full flex items-center justify-center gap-1 sm:gap-1.5 transition-all duration-300 shadow-soft-sm shrink-0 active:scale-95',
-            Number(activeProduct.price) > 0 && activeProduct.stock > 0
+            isBuyable
               ? 'bg-brand-primary text-white hover:bg-brand-secondary hover:shadow-soft-md cursor-pointer'
               : 'bg-brand-cream/80 text-brand-primary/40 border border-brand-primary/10 cursor-not-allowed'
           ]"
-          :aria-label="Number(activeProduct.price) > 0 && activeProduct.stock > 0 ? `Agregar ${activeProduct.name} al pedido` : 'Producto no disponible'"
+          :aria-label="isBuyable ? `Agregar ${activeProduct.name} al pedido` : 'Producto no disponible'"
         >
           <span class="text-[10px] sm:text-xs font-bold font-inter">
-            {{ activeProduct.stock > 0 ? 'Pedir' : 'Agotado' }}
+            {{ isBuyable ? 'Pedir' : (isPaused ? 'No disp.' : 'Agotado') }}
           </span>
-          <Icon v-if="activeProduct.stock > 0" name="lucide:shopping-bag" class="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+          <Icon v-if="isBuyable" name="lucide:shopping-bag" class="w-3 h-3 sm:w-3.5 sm:h-3.5" />
           <Icon v-else name="lucide:ban" class="w-3 h-3 sm:w-3.5 sm:h-3.5 text-brand-primary/40" />
         </button>
       </div>

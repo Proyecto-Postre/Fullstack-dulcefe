@@ -56,7 +56,7 @@ export function groupCatalogProducts(products: CatalogProduct[]): CatalogProduct
   const orderedKeys: string[] = []
 
   for (const product of products) {
-    if (!product || !product.name) continue
+    if (!product || !product.name || product.is_visible === false) continue
     const parsed = extractVariantParts(product.name)
     let groupKey: string
     let displayName: string
@@ -209,7 +209,7 @@ export function useCatalog(
     const q = normalizeCatalogText(searchQuery.value)
 
     return list.filter((product: CatalogProduct) => {
-      if (!product || !product.name) return false
+      if (!product || !product.name || product.is_visible === false) return false
       const nameNorm = normalizeCatalogText(product.name)
       const descNorm = normalizeCatalogText(product.description || '')
 

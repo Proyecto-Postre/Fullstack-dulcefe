@@ -72,7 +72,9 @@ const newProduct = ref<{
   is_featured: boolean
   parent_product_id: string
   variant_label: string
-}>({ id: '', name: '', price: '', stock: '', image_url: '', category_id: '', description: '', shelf_life: '', portions: '', is_featured: false, parent_product_id: '', variant_label: '' })
+  is_available: boolean
+  is_visible: boolean
+}>({ id: '', name: '', price: '', stock: '', image_url: '', category_id: '', description: '', shelf_life: '', portions: '', is_featured: false, parent_product_id: '', variant_label: '', is_available: true, is_visible: true })
 
 const isSubmitting = ref(false)
 const errorMessage = ref('')
@@ -95,11 +97,13 @@ watch(() => props.show, (newVal) => {
         portions: (props.productToEdit as unknown as { portions?: number | null }).portions ?? '',
         is_featured: Boolean((props.productToEdit as unknown as { is_featured?: boolean | null }).is_featured),
         parent_product_id: (props.productToEdit as unknown as { parent_product_id?: number | null }).parent_product_id ? String((props.productToEdit as unknown as { parent_product_id?: number | null }).parent_product_id) : '',
-        variant_label: (props.productToEdit as unknown as { variant_label?: string | null }).variant_label || ''
+        variant_label: (props.productToEdit as unknown as { variant_label?: string | null }).variant_label || '',
+        is_available: (props.productToEdit as unknown as { is_available?: boolean | null }).is_available !== false,
+        is_visible: (props.productToEdit as unknown as { is_visible?: boolean | null }).is_visible !== false
       }
       previewUrl.value = props.productToEdit.image_url || null
     } else {
-      newProduct.value = { id: '', name: '', price: '', stock: '', image_url: '', category_id: '', description: '', shelf_life: '', portions: '', is_featured: false, parent_product_id: '', variant_label: '' }
+      newProduct.value = { id: '', name: '', price: '', stock: '', image_url: '', category_id: '', description: '', shelf_life: '', portions: '', is_featured: false, parent_product_id: '', variant_label: '', is_available: true, is_visible: true }
       previewUrl.value = null
     }
     errorMessage.value = ''
@@ -191,6 +195,8 @@ async function saveProduct(): Promise<void> {
         shelf_life: newProduct.value.shelf_life?.trim() || null,
         portions: newProduct.value.portions !== '' && !isNaN(Number(newProduct.value.portions)) ? Number(newProduct.value.portions) : null,
         is_featured: Boolean(newProduct.value.is_featured),
+        is_available: Boolean(newProduct.value.is_available),
+        is_visible: Boolean(newProduct.value.is_visible),
         ...(newProduct.value.parent_product_id ? { parent_product_id: Number(newProduct.value.parent_product_id) } : {}),
         ...(newProduct.value.variant_label.trim() ? { variant_label: newProduct.value.variant_label.trim() } : {})
       }
@@ -414,6 +420,31 @@ async function saveProduct(): Promise<void> {
                   <input type="checkbox" v-model="newProduct.is_featured" class="sr-only peer" />
                   <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#4A5D23]"></div>
                 </label>
+              </div>
+
+              <!-- Disponibilidad Temporal y Visibilidad Pública -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="bg-[#F4F1E1]/40 border border-[#4A5D23]/15 rounded-2xl p-3 flex items-center justify-between gap-2">
+                  <div>
+                    <p class="text-xs font-bold text-[#2A321B]">Disponible</p>
+                    <p class="text-[10px] text-[#4A5D23]/70">Si se apaga, dice No disponible</p>
+                  </div>
+                  <label class="relative inline-flex items-center cursor-pointer select-none shrink-0">
+                    <input type="checkbox" v-model="newProduct.is_available" class="sr-only peer" />
+                    <div class="w-10 h-5 bg-gray-200 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#4A5D23]"></div>
+                  </label>
+                </div>
+
+                <div class="bg-[#F4F1E1]/40 border border-[#4A5D23]/15 rounded-2xl p-3 flex items-center justify-between gap-2">
+                  <div>
+                    <p class="text-xs font-bold text-[#2A321B]">Visible al público</p>
+                    <p class="text-[10px] text-[#4A5D23]/70">Si se apaga, se oculta del menú</p>
+                  </div>
+                  <label class="relative inline-flex items-center cursor-pointer select-none shrink-0">
+                    <input type="checkbox" v-model="newProduct.is_visible" class="sr-only peer" />
+                    <div class="w-10 h-5 bg-gray-200 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#4A5D23]"></div>
+                  </label>
+                </div>
               </div>
 
               <div class="pt-4 flex justify-end gap-3 border-t border-[#4A5D23]/10">
