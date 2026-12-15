@@ -12,12 +12,23 @@ import {
 } from '../../app/types/settings'
 import type { Json } from '../../app/types/database.types'
 
+function isMissingSettingsTableError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false
+  const code = String(error.code || '')
+  const msg = String(error.message || '').toLowerCase()
+  return (
+    code === 'PGRST205' ||
+    code === '42P01' ||
+    msg.includes('could not find the table') ||
+    msg.includes('does not exist')
+  )
+}
+
 export class SettingsService {
   /**
-   * Lee la configuración completa del sistema desde public.store_settings (id = 1).
-   * Si la fila o tabla aún no existe en el entorno actual, retorna DEFAULT_STORE_SETTINGS sin interrumpir la operación.
+   * Lee la configuración completa junto con el indicador de si la tabla ya existe en la BD conectada.
    */
-  static async getFullSettingsServer(event: H3Event): Promise<StoreSettings> {
+  static async getFullSettingsWithStatus(event: H3Event): Promise<{ settings: StoreSettings; migrationPending: boolean }> {
     try {
       const supabase = await getAdminSupabaseClient(event)
       const { data, error } = await supabase
@@ -26,29 +37,54 @@ export class SettingsService {
         .eq('id', 1)
         .maybeSingle()
 
-      if (error || !data) {
-        return mergeStoreSettings(DEFAULT_STORE_SETTINGS as unknown as Record<string, unknown>)
+      if (error) {
+        return {
+          settings: mergeStoreSettings(DEFAULT_STORE_SETTINGS as unknown as Record<string, unknown>),
+          migrationPending: isMissingSettingsTableError(error)
+        }
       }
 
-      return mergeStoreSettings({
-        store: data.store,
-        delivery: data.delivery,
-        payments: data.payments,
-        commerce: data.commerce,
-        operations: data.operations,
-        updated_at: data.updated_at
-      })
+      if (!data) {
+        return {
+          settings: mergeStoreSettings(DEFAULT_STORE_SETTINGS as unknown as Record<string, unknown>),
+          migrationPending: false
+        }
+      }
+
+      return {
+        settings: mergeStoreSettings({
+          store: data.store,
+          delivery: data.delivery,
+          payments: data.payments,
+          commerce: data.commerce,
+          operations: data.operations,
+          updated_at: data.updated_at
+        }),
+        migrationPending: false
+      }
     } catch {
-      return mergeStoreSettings(DEFAULT_STORE_SETTINGS as unknown as Record<string, unknown>)
+      return {
+        settings: mergeStoreSettings(DEFAULT_STORE_SETTINGS as unknown as Record<string, unknown>),
+        migrationPending: true
+      }
     }
+  }
+
+  /**
+   * Lee la configuración completa del sistema desde public.store_settings (id = 1).
+   * Si la fila o tabla aún no existe en el entorno actual, retorna DEFAULT_STORE_SETTINGS sin interrumpir la operación.
+   */
+  static async getFullSettingsServer(event: H3Event): Promise<StoreSettings> {
+    const { settings } = await this.getFullSettingsWithStatus(event)
+    return settings
   }
 
   /**
    * Retorna la configuración completa verificando rol de administrador.
    */
-  static async getAdminSettings(event: H3Event): Promise<StoreSettings> {
+  static async getAdminSettings(event: H3Event): Promise<{ settings: StoreSettings; migrationPending: boolean }> {
     await requireAdmin(event)
-    return this.getFullSettingsServer(event)
+    return this.getFullSettingsWithStatus(event)
   }
 
   /**
@@ -88,7 +124,7 @@ export class SettingsService {
 
     const dto = parsed.data
     const supabase = await getAdminSupabaseClient(event)
-    const actorId = adminUser?.user?.id || adminUser?.profile?.id || null
+    const actorId = adminUser?.profile?.id || null
 
     const nowIso = new Date().toISOString()
 
@@ -111,6 +147,21 @@ export class SettingsService {
       .single()
 
     if (error || !data) {
+      if (isMissingSettingsTableError(error)) {
+        throw createError({
+          statusCode: 503,
+          statusMessage: 'MIGRATION_PENDING',
+          data: {
+            error: {
+              code: 'MIGRATION_PENDING',
+              message:
+                'La tabla store_settings aún no existe en la base de datos conectada. Haz PR hacia dev para que GitHub Actions aplique la migración 20261215130000_create_store_settings.sql.',
+              request_id: requestId
+            }
+          }
+        })
+      }
+
       throw createError({
         statusCode: 500,
         statusMessage: 'INTERNAL_ERROR',

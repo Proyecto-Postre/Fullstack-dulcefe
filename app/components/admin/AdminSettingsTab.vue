@@ -15,6 +15,7 @@ const isLoading = ref<boolean>(true)
 const isSaving = ref<boolean>(false)
 const uploadingQrTarget = ref<'yape' | 'plin' | null>(null)
 const previewQrTarget = ref<'yape' | 'plin' | null>(null)
+const migrationPending = ref<boolean>(false)
 const errorMessage = ref<string>('')
 
 const form = ref<StoreSettings>(mergeStoreSettings(DEFAULT_STORE_SETTINGS as unknown as Record<string, unknown>))
@@ -50,15 +51,24 @@ async function fetchAdminSettings(): Promise<void> {
   isLoading.value = true
   errorMessage.value = ''
   try {
-    const res = await $fetch<{ success: boolean; data: StoreSettings }>('/api/admin/settings')
+    const res = await $fetch<{ success: boolean; migrationPending?: boolean; data: StoreSettings }>('/api/admin/settings')
     if (res?.success && res.data) {
+      migrationPending.value = Boolean(res.migrationPending)
       form.value = mergeStoreSettings(res.data as unknown as Record<string, unknown>)
       baselineSnapshot.value = JSON.stringify(form.value)
       resizeAllTextareas()
     }
   } catch (err: unknown) {
-    const fetchErr = err as { data?: { error?: { message?: string } }; message?: string }
-    errorMessage.value = fetchErr.data?.error?.message || fetchErr.message || 'No se pudo cargar la configuración.'
+    const fetchErr = err as {
+      data?: { data?: { error?: { message?: string } }; error?: { message?: string }; message?: string }
+      message?: string
+    }
+    errorMessage.value =
+      fetchErr.data?.data?.error?.message ||
+      fetchErr.data?.error?.message ||
+      fetchErr.data?.message ||
+      fetchErr.message ||
+      'No se pudo cargar la configuración.'
   } finally {
     isLoading.value = false
   }
@@ -91,6 +101,7 @@ async function saveSettings(): Promise<void> {
     })
 
     if (res?.success && res.data) {
+      migrationPending.value = false
       form.value = mergeStoreSettings(res.data as unknown as Record<string, unknown>)
       baselineSnapshot.value = JSON.stringify(form.value)
       await refreshSettings()
@@ -100,11 +111,13 @@ async function saveSettings(): Promise<void> {
     }
   } catch (err: unknown) {
     const fetchErr = err as {
-      data?: { error?: { message?: string }; statusMessage?: string }
+      data?: { data?: { error?: { message?: string } }; error?: { message?: string }; message?: string; statusMessage?: string }
       message?: string
     }
     const msg =
+      fetchErr.data?.data?.error?.message ||
       fetchErr.data?.error?.message ||
+      fetchErr.data?.message ||
       fetchErr.data?.statusMessage ||
       fetchErr.message ||
       'No se pudo guardar la configuración.'
@@ -330,6 +343,17 @@ onMounted(() => {
           <span>{{ isSaving ? 'Guardando...' : 'Guardar Cambios' }}</span>
         </button>
       </div>
+    </div>
+
+    <!-- Aviso de migración pendiente en entorno actual -->
+    <div
+      v-if="migrationPending"
+      class="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-xs font-semibold text-amber-950 flex items-start gap-2.5"
+    >
+      <Icon name="lucide:database" class="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+      <span>
+        La tabla <code class="font-mono font-bold">store_settings</code> aún no está aplicada en la base de datos conectada. Haz PR de esta rama hacia <code class="font-mono font-bold">dev</code> para que GitHub Actions ejecute la migración automáticamente y puedas guardar cambios.
+      </span>
     </div>
 
     <!-- Alerta de error -->
