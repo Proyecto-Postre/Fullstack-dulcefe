@@ -561,7 +561,7 @@ async function toggleProductFlag(item: ProductRow, field: "is_available" | "is_v
               }}
             </span>
           </div>
-          <p class="text-xs text-[#4A5D23]/70 font-medium mt-0.5">Gestiona los postres, presentaciones y visibilidad pública</p>
+          <p class="hidden sm:block text-xs text-[#4A5D23]/70 font-medium mt-0.5">Gestiona los postres, presentaciones y visibilidad pública</p>
         </div>
 
         <!-- Barra de herramientas compacta: Búsqueda focalizada + Botón Nuevo Producto -->
