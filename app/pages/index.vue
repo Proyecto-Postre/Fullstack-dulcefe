@@ -40,23 +40,23 @@ const allProducts = computed<CatalogProduct[]>(() => {
   return catalogResponse.value?.data || []
 })
 
-// Prioriza creaciones marcadas como 'is_featured' por el administrador, ordenando por disponibilidad de stock.
+// Prioriza creaciones marcadas como 'is_featured' por el administrador, ordenando por disponibilidad.
 // Si hay productos marcados como destacados, muestra unicamente los destacados configurados (maximo 3).
 // Si no hay ningun producto marcado como destacado, usa hasta 3 productos generales como fallback.
 const displayFeatured = computed<CatalogProduct[]>(() => {
-  const serverItems = allProducts.value
+  const serverItems = allProducts.value.filter(p => p.is_visible !== false)
   if (serverItems.length === 0) return []
 
   const featured = serverItems.filter(p => p.is_featured === true)
   if (featured.length > 0) {
     return [...featured]
-      .sort((a, b) => (Number(b.stock) > 0 ? 1 : 0) - (Number(a.stock) > 0 ? 1 : 0))
+      .sort((a, b) => (b.is_available !== false ? 1 : 0) - (a.is_available !== false ? 1 : 0))
       .slice(0, 3)
   }
 
   const others = serverItems.filter(p => p.is_featured !== true)
   return [...others]
-    .sort((a, b) => (Number(b.stock) > 0 ? 1 : 0) - (Number(a.stock) > 0 ? 1 : 0))
+    .sort((a, b) => (b.is_available !== false ? 1 : 0) - (a.is_available !== false ? 1 : 0))
     .slice(0, 3)
 })
 
@@ -483,12 +483,12 @@ onBeforeUnmount(() => {
                 @click="openDetail(product)"
                 class="h-60 sm:h-72 w-full relative overflow-hidden bg-brand-cream/60 shrink-0 cursor-pointer"
               >
-                <!-- Badge solo si está agotado (evitando repetir Horneado Diario) -->
+                <!-- Badge solo si está pausado temporalmente -->
                 <div 
-                  v-if="product.stock === 0" 
+                  v-if="product.is_available === false" 
                   class="absolute top-3.5 right-3.5 z-20 bg-brand-secondary/90 backdrop-blur-md text-white text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider flex items-center gap-1.5 shadow-soft-sm"
                 >
-                  <span>Agotado</span>
+                  <span>No disponible</span>
                 </div>
 
                 <img 
@@ -538,7 +538,7 @@ onBeforeUnmount(() => {
                     <button
                       @click="handleAddToCart(product)"
                       type="button"
-                      :disabled="product.stock === 0"
+                      :disabled="product.is_available === false"
                       class="h-10 px-4 rounded-full bg-brand-primary hover:bg-brand-secondary text-white text-xs font-bold flex items-center gap-1.5 shadow-soft-sm transition-all active:scale-95 cursor-pointer disabled:opacity-40"
                       :aria-label="`Pedir ${product.name}`"
                     >

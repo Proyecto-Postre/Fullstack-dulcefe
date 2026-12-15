@@ -6,7 +6,6 @@ export interface CatalogProduct {
   id: number
   name: string
   price: number
-  stock: number
   image_url: string | null
   description?: string | null
   is_featured?: boolean | null
@@ -19,6 +18,23 @@ export interface CatalogProduct {
   is_visible?: boolean | null
   created_at?: string
   updated_at?: string
+}
+
+export type ProductionCapacityStatus = 'out_of_materials' | 'low_materials' | 'ok' | 'no_recipe'
+
+export interface ProductLimitingMaterial {
+  material_name: string
+  unit: string
+  required: number
+  available: number
+}
+
+export interface ProductProductionCapacity {
+  product_id: number
+  status: ProductionCapacityStatus
+  producible_units: number | null
+  limiting_material: ProductLimitingMaterial | null
+  critical_materials: ProductLimitingMaterial[]
 }
 
 export interface CatalogCategory {
@@ -39,7 +55,6 @@ export interface ProductFormData {
   id?: number | string
   name: string
   price: number | string
-  stock: number | string
   image_url: string
   description?: string | null
   is_featured?: boolean | null

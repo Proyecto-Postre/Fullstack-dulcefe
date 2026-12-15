@@ -37,7 +37,7 @@ const activeImageUrl = computed<string>(() => {
 })
 
 const isPaused = computed<boolean>(() => activeProduct.value.is_available === false)
-const isBuyable = computed<boolean>(() => Number(activeProduct.value.price) > 0 && activeProduct.value.stock > 0 && !isPaused.value)
+const isBuyable = computed<boolean>(() => Number(activeProduct.value.price) > 0 && !isPaused.value)
 </script>
 
 <template>
@@ -49,13 +49,13 @@ const isBuyable = computed<boolean>(() => Number(activeProduct.value.price) > 0 
       @click="$emit('viewDetail', activeProduct)"
       class="aspect-[4/3] w-full relative overflow-hidden bg-brand-cream/60 shrink-0 cursor-pointer"
     >
-      <!-- Badge de Estado: No disponible temporalmente o Agotado -->
+      <!-- Badge de Estado: No disponible temporalmente -->
       <div 
-        v-if="isPaused || activeProduct.stock <= 0" 
+        v-if="isPaused" 
         class="absolute top-1.5 right-1.5 sm:top-2.5 sm:right-2.5 z-20 bg-brand-secondary/90 backdrop-blur-sm text-white text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 sm:px-2 sm:py-0.5 rounded-full uppercase tracking-normal flex items-center gap-1 shadow-soft-sm"
       >
         <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-        <span>{{ isPaused ? 'No disponible' : 'Agotado' }}</span>
+        <span>No disponible</span>
       </div>
 
       <!-- Imagen con zoom al hover -->

@@ -38,7 +38,7 @@ export function useAdminRecipes(activeProduct: Ref<ProductRow | null | undefined
   const recipeErrorMessage = ref<string>('')
   const isExporting = ref<boolean>(false)
   const isPublishing = ref<boolean>(false)
-  const publishData = ref<{ price: number; stock: number }>({ price: 0, stock: 0 })
+  const publishData = ref<{ price: number }>({ price: 0 })
 
   const computedTotalCost = computed<number>(() => {
     return calculateComputedTotalCost(recipeTotalCost.value, additionalCosts.value)
@@ -62,7 +62,7 @@ export function useAdminRecipes(activeProduct: Ref<ProductRow | null | undefined
     recipeItems.value = []
     recipeTotalCost.value = 0
     additionalCosts.value = { packaging: 0, utilities: 0, labor: 0 }
-    publishData.value = { price: 0, stock: 0 }
+    publishData.value = { price: 0 }
     recipeErrorMessage.value = ''
   }
 
@@ -167,7 +167,6 @@ export function useAdminRecipes(activeProduct: Ref<ProductRow | null | undefined
         body: {
           name: activeProduct.value.name,
           price: Number(publishData.value.price),
-          stock: Number(publishData.value.stock),
           image_url: activeProduct.value.image_url
         }
       })

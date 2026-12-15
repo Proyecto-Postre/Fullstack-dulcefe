@@ -7,7 +7,6 @@ import { getAdminSupabaseClient } from '../utils/server-supabase'
 export interface CreateProductInput {
   name: string
   price: number
-  stock?: number
   image_url?: string | null
   description?: string | null
   is_featured?: boolean | null
@@ -23,7 +22,6 @@ export interface CreateProductInput {
 export interface UpdateProductInput {
   name?: string
   price?: number
-  stock?: number
   image_url?: string | null
   description?: string | null
   is_featured?: boolean | null
@@ -59,7 +57,6 @@ export class CatalogService {
     const insertPayload: Record<string, unknown> = {
       name: dto.name.trim(),
       price: Number(dto.price),
-      stock: Number(dto.stock ?? 0),
       image_url: dto.image_url || null
     }
     if (dto.description !== undefined) {
@@ -129,7 +126,6 @@ export class CatalogService {
     const updatePayload: Record<string, unknown> = {}
     if (dto.name !== undefined) updatePayload.name = dto.name.trim()
     if (dto.price !== undefined) updatePayload.price = Number(dto.price)
-    if (dto.stock !== undefined) updatePayload.stock = Number(dto.stock)
     if (dto.image_url !== undefined) updatePayload.image_url = dto.image_url
     if (dto.description !== undefined) {
       updatePayload.description = dto.description ? dto.description.trim() : null
