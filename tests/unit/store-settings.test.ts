@@ -123,5 +123,24 @@ describe('Store Settings — Contratos, Proyección Pública y Validación Zod',
       }
     })
     expect(StoreSettingsUpdateSchema.safeParse(invalidKds).success).toBe(false)
+
+    const invalidSlotRange = mergeStoreSettings({
+      delivery: {
+        ...DEFAULT_STORE_SETTINGS.delivery,
+        slots: {
+          ...DEFAULT_STORE_SETTINGS.delivery.slots,
+          morning: { ...DEFAULT_STORE_SETTINGS.delivery.slots.morning, time_range: '3546345737' }
+        }
+      }
+    })
+    expect(StoreSettingsUpdateSchema.safeParse(invalidSlotRange).success).toBe(false)
+
+    const invalidYapePhone = mergeStoreSettings({
+      payments: {
+        ...DEFAULT_STORE_SETTINGS.payments,
+        yape_phone: 'abc123'
+      }
+    })
+    expect(StoreSettingsUpdateSchema.safeParse(invalidYapePhone).success).toBe(false)
   })
 })

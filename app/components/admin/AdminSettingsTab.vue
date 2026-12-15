@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { toast } from 'vue-sonner'
 import {
   DEFAULT_STORE_SETTINGS,
@@ -53,6 +53,7 @@ async function fetchAdminSettings(): Promise<void> {
     if (res?.success && res.data) {
       form.value = mergeStoreSettings(res.data as unknown as Record<string, unknown>)
       baselineSnapshot.value = JSON.stringify(form.value)
+      resizeAllTextareas()
     }
   } catch (err: unknown) {
     const fetchErr = err as { data?: { error?: { message?: string } }; message?: string }
@@ -151,6 +152,77 @@ function removeBlockedDate(index: number): void {
   form.value.delivery.blocked_dates.splice(index, 1)
 }
 
+function getSlotTimePart(slotKey: 'morning' | 'night', part: 'start' | 'end'): string {
+  const raw = form.value.delivery.slots[slotKey].time_range || ''
+  const match = raw.match(/(\d{2}:\d{2})\s*-\s*(\d{2}:\d{2})/)
+  if (match) {
+    return part === 'start' ? match[1]! : match[2]!
+  }
+  if (slotKey === 'morning') return part === 'start' ? '08:00' : '10:00'
+  return part === 'start' ? '19:00' : '22:00'
+}
+
+function updateSlotTimePart(slotKey: 'morning' | 'night', part: 'start' | 'end', value: string): void {
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) return
+  const start = part === 'start' ? value : getSlotTimePart(slotKey, 'start')
+  const end = part === 'end' ? value : getSlotTimePart(slotKey, 'end')
+  form.value.delivery.slots[slotKey].time_range = `${start} - ${end}`
+}
+
+const whatsappLocalDisplay = computed<string>(() => {
+  const digits = String(form.value.store.whatsapp_number || '').replace(/\D/g, '')
+  const local9 = digits.startsWith('51') && digits.length >= 11 ? digits.slice(2, 11) : digits.slice(0, 9)
+  if (local9.length > 6) return `${local9.slice(0, 3)} ${local9.slice(3, 6)} ${local9.slice(6)}`
+  if (local9.length > 3) return `${local9.slice(0, 3)} ${local9.slice(3)}`
+  return local9
+})
+
+function maskWhatsAppDigits(event: Event): void {
+  const target = event.target as HTMLInputElement
+  const rawDigits = target.value.replace(/\D/g, '')
+  const local9 = rawDigits.startsWith('51') && rawDigits.length >= 11 ? rawDigits.slice(2, 11) : rawDigits.slice(0, 9)
+  form.value.store.whatsapp_number = local9 ? `51${local9}` : ''
+  target.value = whatsappLocalDisplay.value
+}
+
+function maskPeruMobile(targetField: 'yape_phone' | 'plin_phone', event: Event): void {
+  const target = event.target as HTMLInputElement
+  const digits = target.value.replace(/\D/g, '').slice(0, 9)
+  let formatted = digits
+  if (digits.length > 6) {
+    formatted = `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`
+  } else if (digits.length > 3) {
+    formatted = `${digits.slice(0, 3)} ${digits.slice(3)}`
+  }
+  form.value.payments[targetField] = formatted
+  target.value = formatted
+}
+
+const todayIsoDate = new Date().toISOString().slice(0, 10)
+const settingsRootRef = ref<HTMLElement | null>(null)
+
+function resizeTextareaEl(el: HTMLTextAreaElement): void {
+  el.style.height = 'auto'
+  el.style.height = `${el.scrollHeight}px`
+}
+
+function handleAutoResize(event: Event): void {
+  resizeTextareaEl(event.target as HTMLTextAreaElement)
+}
+
+function resizeAllTextareas(): void {
+  nextTick(() => {
+    const root = settingsRootRef.value
+    if (!root) return
+    const areas = root.querySelectorAll<HTMLTextAreaElement>('textarea[data-autogrow="true"]')
+    areas.forEach((el) => resizeTextareaEl(el))
+  })
+}
+
+watch([activeSection, isLoading], () => {
+  resizeAllTextareas()
+})
+
 async function handleQrUpload(target: 'yape' | 'plin', event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
@@ -193,7 +265,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="space-y-4 sm:space-y-5 pb-24">
+  <div ref="settingsRootRef" class="space-y-4 sm:space-y-5 pb-24">
     <!-- Encabezado -->
     <div class="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-[1.75rem] border border-[#4A5D23]/10 shadow-soft-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div class="min-w-0">
@@ -246,22 +318,22 @@ onMounted(() => {
       <span>{{ errorMessage }}</span>
     </div>
 
-    <!-- Chips de navegación en Mobile (< lg) -->
-    <div class="flex lg:hidden items-center gap-2 overflow-x-auto pb-1">
+    <!-- Navegación en Mobile (< lg): Grilla limpia 2x2 / 4 cols sin scroll horizontal -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 lg:hidden">
       <button
         v-for="sec in sections"
         :key="sec.id"
         type="button"
         @click="activeSection = sec.id"
         :class="[
-          'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold border transition shrink-0 cursor-pointer',
+          'flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold border transition cursor-pointer',
           activeSection === sec.id
-            ? 'bg-[#4A5D23] text-white border-[#4A5D23] shadow-xs'
+            ? 'bg-[#4A5D23] text-white border-[#4A5D23] shadow-sm'
             : 'bg-white text-[#2A321B] border-[#4A5D23]/15 hover:bg-[#F4F1E1]/60'
         ]"
       >
-        <Icon :name="sec.icon" class="w-3.5 h-3.5" />
-        <span>{{ sec.shortLabel }}</span>
+        <Icon :name="sec.icon" class="w-4 h-4 shrink-0" />
+        <span class="truncate">{{ sec.shortLabel }}</span>
       </button>
     </div>
 
@@ -322,9 +394,11 @@ onMounted(() => {
               </label>
               <textarea
                 v-model="form.store.store_closed_message"
-                rows="2"
+                data-autogrow="true"
+                rows="1"
                 maxlength="300"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-semibold text-[#2A321B] focus:bg-white focus:border-[#4A5D23] focus:outline-none"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-semibold text-[#2A321B] focus:bg-white focus:border-[#4A5D23] focus:outline-none overflow-hidden resize-none leading-relaxed"
+                @input="handleAutoResize"
               ></textarea>
             </div>
 
@@ -337,14 +411,16 @@ onMounted(() => {
                 <input v-model="form.store.announcement_enabled" type="checkbox" class="mt-1 w-4 h-4 accent-[#4A5D23] cursor-pointer" />
               </label>
 
-              <input
+              <textarea
                 v-if="form.store.announcement_enabled"
                 v-model="form.store.announcement_text"
-                type="text"
+                data-autogrow="true"
+                rows="1"
                 maxlength="220"
                 placeholder="Ej. Pedidos abiertos para campaña del Día de la Madre."
-                class="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-semibold text-[#2A321B] focus:bg-white focus:border-[#4A5D23] focus:outline-none"
-              />
+                class="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-semibold text-[#2A321B] focus:bg-white focus:border-[#4A5D23] focus:outline-none overflow-hidden resize-none leading-relaxed"
+                @input="handleAutoResize"
+              ></textarea>
             </div>
           </section>
 
@@ -360,12 +436,18 @@ onMounted(() => {
                 <label class="block text-[11px] font-bold uppercase tracking-wider text-[#4A5D23] mb-1">
                   Número oficial de WhatsApp
                 </label>
-                <input
-                  v-model="form.store.whatsapp_number"
-                  type="text"
-                  placeholder="51998265700"
-                  class="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-bold text-[#2A321B] focus:bg-white focus:border-[#4A5D23] focus:outline-none"
-                />
+                <div class="flex items-center rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 focus-within:bg-white focus-within:border-[#4A5D23] overflow-hidden">
+                  <span class="px-3 py-2.5 text-xs font-black text-[#4A5D23] bg-[#4A5D23]/10 border-r border-[#4A5D23]/15 select-none shrink-0">+51</span>
+                  <input
+                    :value="whatsappLocalDisplay"
+                    type="tel"
+                    inputmode="numeric"
+                    maxlength="11"
+                    placeholder="998 265 700"
+                    class="w-full min-w-0 px-3 py-2.5 bg-transparent text-xs font-bold text-[#2A321B] focus:outline-none"
+                    @input="maskWhatsAppDigits"
+                  />
+                </div>
               </div>
               <div>
                 <label class="block text-[11px] font-bold uppercase tracking-wider text-[#4A5D23] mb-1">
@@ -384,12 +466,14 @@ onMounted(() => {
               <label class="block text-[11px] font-bold uppercase tracking-wider text-[#4A5D23] mb-1">
                 Saludo predeterminado de WhatsApp (Footer)
               </label>
-              <input
+              <textarea
                 v-model="form.store.whatsapp_default_greeting"
-                type="text"
+                data-autogrow="true"
+                rows="1"
                 maxlength="250"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-semibold text-[#2A321B] focus:bg-white focus:border-[#4A5D23] focus:outline-none"
-              />
+                class="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-semibold text-[#2A321B] focus:bg-white focus:border-[#4A5D23] focus:outline-none overflow-hidden resize-none leading-relaxed"
+                @input="handleAutoResize"
+              ></textarea>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -430,45 +514,45 @@ onMounted(() => {
               <span>Límites Comerciales del Carrito</span>
             </h3>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-              <div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div class="col-span-2 sm:col-span-1">
                 <label class="block text-[11px] font-bold uppercase tracking-wider text-[#4A5D23] mb-1">
-                  Monto mínimo de pedido (S/)
+                  Monto mínimo (S/)
                 </label>
                 <input
                   v-model.number="form.commerce.min_order_amount"
                   type="number"
                   min="0"
                   step="1"
-                  class="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-bold text-[#2A321B]"
+                  class="w-full px-3 py-2.5 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-bold text-[#2A321B]"
                 />
                 <p class="text-[10px] text-[#4A5D23]/70 mt-1">0 = sin mínimo</p>
               </div>
               <div>
                 <label class="block text-[11px] font-bold uppercase tracking-wider text-[#4A5D23] mb-1">
-                  Máx. unidades por producto
+                  Máx. u./prod.
                 </label>
                 <input
                   v-model.number="form.commerce.max_quantity_per_item"
                   type="number"
                   min="1"
                   max="50"
-                  class="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-bold text-[#2A321B]"
+                  class="w-full px-3 py-2.5 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-bold text-[#2A321B]"
                 />
-                <p class="text-[10px] text-[#4A5D23]/70 mt-1">Tope permitido: 1 a 50</p>
+                <p class="text-[10px] text-[#4A5D23]/70 mt-1">1 a 50</p>
               </div>
               <div>
                 <label class="block text-[11px] font-bold uppercase tracking-wider text-[#4A5D23] mb-1">
-                  Máx. productos distintos
+                  Máx. líneas
                 </label>
                 <input
                   v-model.number="form.commerce.max_items_per_order"
                   type="number"
                   min="1"
                   max="30"
-                  class="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-bold text-[#2A321B]"
+                  class="w-full px-3 py-2.5 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-bold text-[#2A321B]"
                 />
-                <p class="text-[10px] text-[#4A5D23]/70 mt-1">Líneas por orden (1 a 30)</p>
+                <p class="text-[10px] text-[#4A5D23]/70 mt-1">1 a 30</p>
               </div>
             </div>
           </section>
@@ -596,18 +680,22 @@ onMounted(() => {
                 <label class="block text-[11px] font-bold uppercase tracking-wider text-[#4A5D23] mb-1">Aviso de reparto a domicilio</label>
                 <textarea
                   v-model="form.delivery.delivery_info_notice"
-                  rows="2"
+                  data-autogrow="true"
+                  rows="1"
                   maxlength="300"
-                  class="w-full px-3 py-2 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-medium text-[#2A321B]"
+                  class="w-full px-3 py-2 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-medium text-[#2A321B] overflow-hidden resize-none leading-relaxed"
+                  @input="handleAutoResize"
                 ></textarea>
               </div>
               <div>
                 <label class="block text-[11px] font-bold uppercase tracking-wider text-[#4A5D23] mb-1">Aviso de punto de encuentro</label>
                 <textarea
                   v-model="form.delivery.meeting_point_notice"
-                  rows="2"
+                  data-autogrow="true"
+                  rows="1"
                   maxlength="300"
-                  class="w-full px-3 py-2 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-medium text-[#2A321B]"
+                  class="w-full px-3 py-2 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-medium text-[#2A321B] overflow-hidden resize-none leading-relaxed"
+                  @input="handleAutoResize"
                 ></textarea>
               </div>
             </div>
@@ -620,7 +708,7 @@ onMounted(() => {
               <span>Calendario, Anticipación y Franjas Horarias</span>
             </h3>
 
-            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
                 <label class="block text-[11px] font-bold uppercase tracking-wider text-[#4A5D23] mb-1">Hora de corte</label>
                 <input
@@ -687,19 +775,42 @@ onMounted(() => {
                     <span>Activa</span>
                   </label>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-start">
+                  <textarea
                     v-model="form.delivery.slots[slotKey].label"
-                    type="text"
+                    data-autogrow="true"
+                    rows="1"
+                    maxlength="100"
                     placeholder="Etiqueta visible"
+                    class="w-full px-3 py-1.5 rounded-lg bg-white border border-[#4A5D23]/15 text-xs font-semibold text-[#2A321B] overflow-hidden resize-none leading-snug"
+                    @input="handleAutoResize"
+                  ></textarea>
+                  <div v-if="slotKey === 'morning' || slotKey === 'night'" class="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
+                    <input
+                      :value="getSlotTimePart(slotKey, 'start')"
+                      type="time"
+                      aria-label="Hora inicio"
+                      class="w-full min-w-0 px-2 py-1.5 rounded-lg bg-white border border-[#4A5D23]/15 text-xs font-bold text-[#2A321B]"
+                      @input="updateSlotTimePart(slotKey, 'start', ($event.target as HTMLInputElement).value)"
+                    />
+                    <span class="text-[11px] font-bold text-[#4A5D23]/70 px-0.5">a</span>
+                    <input
+                      :value="getSlotTimePart(slotKey, 'end')"
+                      type="time"
+                      aria-label="Hora fin"
+                      class="w-full min-w-0 px-2 py-1.5 rounded-lg bg-white border border-[#4A5D23]/15 text-xs font-bold text-[#2A321B]"
+                      @input="updateSlotTimePart(slotKey, 'end', ($event.target as HTMLInputElement).value)"
+                    />
+                  </div>
+                  <select
+                    v-else
+                    v-model="form.delivery.slots.special.time_range"
                     class="px-3 py-1.5 rounded-lg bg-white border border-[#4A5D23]/15 text-xs font-semibold text-[#2A321B]"
-                  />
-                  <input
-                    v-model="form.delivery.slots[slotKey].time_range"
-                    type="text"
-                    placeholder="Rango (ej. 08:00 - 10:00)"
-                    class="px-3 py-1.5 rounded-lg bg-white border border-[#4A5D23]/15 text-xs font-semibold text-[#2A321B]"
-                  />
+                  >
+                    <option value="Por coordinar">Por coordinar</option>
+                    <option value="10:00 - 18:00">10:00 - 18:00</option>
+                    <option value="12:00 - 18:00">12:00 - 18:00</option>
+                  </select>
                 </div>
               </div>
             </div>
@@ -732,6 +843,7 @@ onMounted(() => {
                   <input
                     v-model="newBlockedDate"
                     type="date"
+                    :min="todayIsoDate"
                     class="flex-1 px-3 py-1.5 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-bold text-[#2A321B]"
                   />
                   <button
@@ -792,12 +904,14 @@ onMounted(() => {
               <label class="block text-[11px] font-bold uppercase tracking-wider text-[#4A5D23] mb-1">
                 Instrucciones de pago con Tarjeta / Link
               </label>
-              <input
+              <textarea
                 v-model="form.payments.card_payment_instructions"
-                type="text"
+                data-autogrow="true"
+                rows="1"
                 maxlength="300"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-medium text-[#2A321B]"
-              />
+                class="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-medium text-[#2A321B] overflow-hidden resize-none leading-relaxed"
+                @input="handleAutoResize"
+              ></textarea>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-2 border-t border-[#4A5D23]/10">
@@ -832,9 +946,13 @@ onMounted(() => {
               <div>
                 <label class="block text-[11px] font-bold text-stone-600 mb-1">Número Yape</label>
                 <input
-                  v-model="form.payments.yape_phone"
-                  type="text"
+                  :value="form.payments.yape_phone"
+                  type="tel"
+                  inputmode="numeric"
+                  maxlength="11"
+                  placeholder="998 265 700"
                   class="w-full px-3 py-2 rounded-xl bg-purple-50/40 border border-purple-200 text-xs font-bold text-stone-900"
+                  @input="maskPeruMobile('yape_phone', $event)"
                 />
               </div>
               <div>
@@ -859,9 +977,13 @@ onMounted(() => {
               <div>
                 <label class="block text-[11px] font-bold text-stone-600 mb-1">Número Plin</label>
                 <input
-                  v-model="form.payments.plin_phone"
-                  type="text"
+                  :value="form.payments.plin_phone"
+                  type="tel"
+                  inputmode="numeric"
+                  maxlength="11"
+                  placeholder="998 265 700"
                   class="w-full px-3 py-2 rounded-xl bg-sky-50/40 border border-sky-200 text-xs font-bold text-stone-900"
+                  @input="maskPeruMobile('plin_phone', $event)"
                 />
               </div>
               <div>
@@ -902,7 +1024,7 @@ onMounted(() => {
               <input v-model="form.commerce.auto_disable_without_materials" type="checkbox" class="mt-1 w-4 h-4 accent-[#4A5D23]" />
             </label>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
               <div>
                 <label class="block text-[11px] font-bold text-[#4A5D23] mb-1">Alerta "Por agotarse" (&lt;= u.)</label>
                 <input v-model.number="form.commerce.low_capacity_threshold_units" type="number" min="1" max="100" class="w-full px-3 py-2 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-bold text-[#2A321B]" />
@@ -933,7 +1055,7 @@ onMounted(() => {
               <span>Cocina (KDS), Fidelización y Alertas</span>
             </h3>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <div>
                 <label class="block text-[11px] font-bold text-[#4A5D23] mb-1">KDS Urgente (min)</label>
                 <input v-model.number="form.operations.kds_urgent_minutes" type="number" min="15" max="1440" class="w-full px-3 py-2 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-bold text-[#2A321B]" />
@@ -942,8 +1064,8 @@ onMounted(() => {
                 <label class="block text-[11px] font-bold text-[#4A5D23] mb-1">KDS Atención (min)</label>
                 <input v-model.number="form.operations.kds_warning_minutes" type="number" min="30" max="2880" class="w-full px-3 py-2 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-bold text-[#2A321B]" />
               </div>
-              <div>
-                <label class="block text-[11px] font-bold text-[#4A5D23] mb-1">Hora límite por defecto KDS</label>
+              <div class="col-span-2 sm:col-span-1">
+                <label class="block text-[11px] font-bold text-[#4A5D23] mb-1">Hora límite KDS</label>
                 <input v-model="form.operations.kds_default_delivery_time" type="time" class="w-full px-3 py-2 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 text-xs font-bold text-[#2A321B]" />
               </div>
             </div>

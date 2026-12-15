@@ -1,7 +1,19 @@
 import { z } from 'zod'
 
 const TIME_24H_REGEX = /^(?:[01]\d|2[0-3]):[0-5]\d$/
+const TIME_RANGE_24H_REGEX = /^(?:[01]\d|2[0-3]):[0-5]\d\s*-\s*(?:[01]\d|2[0-3]):[0-5]\d$/
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/
+const PERU_MOBILE_MASK_REGEX = /^9\d{2}\s?\d{3}\s?\d{3}$/
+
+function isOptionalHttpsUrl(val: string): boolean {
+  if (!val) return true
+  try {
+    const parsed = new URL(val)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:'
+  } catch {
+    return false
+  }
+}
 
 export const DeliverySlotSettingSchema = z.object({
   enabled: z.boolean(),
@@ -10,19 +22,30 @@ export const DeliverySlotSettingSchema = z.object({
   sublabel: z.string().trim().max(140).default('')
 })
 
+function normalizePeruWhatsApp(val: unknown): string {
+  const digits = String(val ?? '').replace(/\D/g, '')
+  if (digits.length === 9 && digits.startsWith('9')) {
+    return `51${digits}`
+  }
+  if (digits.length === 11 && digits.startsWith('519')) {
+    return digits
+  }
+  return digits
+}
+
 export const StoreGeneralSettingsSchema = z.object({
   is_store_open: z.boolean(),
   store_closed_message: z.string().trim().min(3, 'Ingresa un mensaje de tienda pausada').max(300),
   announcement_enabled: z.boolean(),
   announcement_text: z.string().trim().max(220).default(''),
-  whatsapp_number: z
-    .string()
-    .trim()
-    .regex(/^\+?\d{9,15}$/, 'El número de WhatsApp debe contener entre 9 y 15 dígitos'),
+  whatsapp_number: z.preprocess(
+    normalizePeruWhatsApp,
+    z.string().regex(/^519\d{8}$/, 'Ingresa un celular peruano válido de 9 dígitos (empieza con 9)')
+  ),
   whatsapp_default_greeting: z.string().trim().min(1).max(250),
-  instagram_url: z.string().trim().max(250).default(''),
-  tiktok_url: z.string().trim().max(250).default(''),
-  facebook_url: z.string().trim().max(250).default(''),
+  instagram_url: z.string().trim().max(250).default('').refine(isOptionalHttpsUrl, { message: 'URL de Instagram inválida' }),
+  tiktok_url: z.string().trim().max(250).default('').refine(isOptionalHttpsUrl, { message: 'URL de TikTok inválida' }),
+  facebook_url: z.string().trim().max(250).default('').refine(isOptionalHttpsUrl, { message: 'URL de Facebook inválida' }),
   default_shelf_life_text: z.string().trim().min(1).max(80)
 })
 
@@ -80,6 +103,25 @@ export const StoreDeliverySettingsSchema = z
         message: 'Si desactivas el punto de encuentro libre, agrega al menos un punto de encuentro permitido.'
       })
     }
+    for (const slotKey of ['morning', 'night'] as const) {
+      const range = data.slots[slotKey].time_range
+      if (!TIME_RANGE_24H_REGEX.test(range)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['slots', slotKey, 'time_range'],
+          message: `El rango horario de ${slotKey === 'morning' ? 'Mañana' : 'Noche'} debe tener formato HH:mm - HH:mm.`
+        })
+      } else {
+        const [start, end] = range.split('-').map((s) => s.trim())
+        if (start && end && start >= end) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['slots', slotKey, 'time_range'],
+            message: `La hora de fin debe ser posterior a la hora de inicio en la franja ${slotKey === 'morning' ? 'Mañana' : 'Noche'}.`
+          })
+        }
+      }
+    }
   })
 
 export const StorePaymentSettingsSchema = z
@@ -92,10 +134,10 @@ export const StorePaymentSettingsSchema = z
     cash_max_order_amount: z.coerce.number().min(0).max(50000),
     require_payment_receipt: z.boolean(),
     require_payment_reference: z.boolean(),
-    yape_phone: z.string().trim().min(6).max(30),
+    yape_phone: z.string().trim().regex(PERU_MOBILE_MASK_REGEX, 'El número Yape debe tener 9 dígitos y empezar con 9 (ej. 998 265 700)'),
     yape_holder: z.string().trim().min(2).max(120),
     yape_qr_url: z.string().trim().min(1).max(500),
-    plin_phone: z.string().trim().min(6).max(30),
+    plin_phone: z.string().trim().regex(PERU_MOBILE_MASK_REGEX, 'El número Plin debe tener 9 dígitos y empezar con 9 (ej. 998 265 700)'),
     plin_holder: z.string().trim().min(2).max(120),
     plin_qr_url: z.string().trim().min(1).max(500)
   })
