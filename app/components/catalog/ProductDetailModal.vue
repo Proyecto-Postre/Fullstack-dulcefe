@@ -323,7 +323,7 @@ async function copyProductShareLink() {
 
         <!-- Panel del Modal (Adaptativo: Bottom Sheet en móvil, Diálogo en Desktop) -->
         <div 
-          class="modal-sheet-panel relative w-full max-w-3xl bg-surface rounded-t-[2.5rem] sm:rounded-[2.5rem] shadow-2xl border border-brand-primary/15 overflow-hidden flex flex-col md:flex-row z-10 max-h-[92dvh] sm:max-h-[88vh]"
+          class="modal-sheet-panel relative w-full max-w-4xl bg-surface rounded-t-[2.5rem] sm:rounded-[2.5rem] shadow-2xl border border-brand-primary/15 overflow-hidden flex flex-col md:flex-row z-10 max-h-[92dvh] sm:max-h-[88vh] md:min-h-[30rem]"
           :style="modalSheetStyle"
           @click.stop
         >
@@ -363,7 +363,7 @@ async function copyProductShareLink() {
           </div>
 
           <!-- Imagen del Producto -->
-          <div class="w-full md:w-1/2 h-56 sm:h-72 md:h-auto relative bg-brand-cream/50 overflow-hidden shrink-0 flex items-center justify-center">
+          <div class="w-full md:w-[46%] h-56 sm:h-72 md:h-auto relative bg-brand-cream/50 overflow-hidden shrink-0 flex items-center justify-center">
             <img 
               v-if="activeImageUrl && activeImageUrl.trim() !== ''"
               :src="activeImageUrl" 
@@ -393,7 +393,7 @@ async function copyProductShareLink() {
           </div>
 
           <!-- Contenido y Acciones (Cuerpo desplazable + Pie fijo con precio y compra en mobile/desktop) -->
-          <div class="flex-1 md:w-1/2 flex flex-col min-h-0 overflow-hidden">
+          <div class="flex-1 md:w-[54%] flex flex-col min-h-0 overflow-hidden">
             <div class="p-6 sm:p-8 pb-4 flex-1 overflow-y-auto overscroll-contain min-h-0">
               <div class="flex items-center gap-2 text-brand-primary text-xs font-bold uppercase tracking-wider mb-2">
                 <Icon name="lucide:sparkles" class="w-3.5 h-3.5 text-brand-accent" />
@@ -432,31 +432,33 @@ async function copyProductShareLink() {
               </p>
 
               <!-- Características Clave del Atelier -->
-              <div
-                :class="[
-                  'grid gap-2.5 mb-2 text-xs font-semibold text-brand-secondary/85',
-                  quantityDisplay ? 'grid-cols-2' : 'grid-cols-1'
-                ]"
-              >
-                <div class="flex items-center gap-2 p-2.5 rounded-xl bg-brand-cream/60 border border-brand-primary/10">
+              <div class="flex flex-wrap gap-2.5 mb-2 text-xs font-semibold text-brand-secondary/85">
+                <div class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-brand-cream/60 border border-brand-primary/10">
                   <Icon name="lucide:clock" class="w-4 h-4 text-brand-primary shrink-0" />
-                  <span class="truncate">Consumo: {{ currentProduct?.shelf_life || storeSettings.store.default_shelf_life_text || '3-4 días' }}</span>
+                  <span>Consumo: {{ currentProduct?.shelf_life || storeSettings.store.default_shelf_life_text || '3-4 días' }}</span>
                 </div>
-                <div v-if="quantityDisplay" class="flex items-center gap-2 p-2.5 rounded-xl bg-brand-cream/60 border border-brand-primary/10">
+                <div v-if="quantityDisplay" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-brand-cream/60 border border-brand-primary/10">
                   <Icon :name="quantityDisplay.isApproximate ? 'lucide:users' : 'lucide:package'" class="w-4 h-4 text-brand-primary shrink-0" />
-                  <span class="truncate">{{ quantityDisplay.valueLabel }}</span>
+                  <span>{{ quantityDisplay.valueLabel }}</span>
                 </div>
               </div>
             </div>
 
             <!-- Precios y Botón de Añadir (Fijo en la parte inferior) -->
             <div class="shrink-0 px-6 py-4 sm:px-8 sm:py-5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-brand-primary/15 bg-surface/95 backdrop-blur-sm">
-              <div class="flex items-baseline justify-between mb-3.5">
-                <span class="text-xs font-bold text-brand-primary/70 uppercase tracking-wider">Precio Unitario</span>
+              <div class="flex items-center justify-between gap-3 mb-3.5">
+                <div>
+                  <span class="text-xs font-bold text-brand-primary/75 uppercase tracking-wider block">
+                    {{ quantity > 1 ? `Total (${quantity} unid.)` : 'Precio unitario' }}
+                  </span>
+                  <span v-if="quantity > 1" class="text-[11px] font-semibold text-brand-primary/65 block mt-0.5">
+                    S/ {{ unitPrice.toFixed(2) }} c/u
+                  </span>
+                </div>
                 <div class="flex items-baseline gap-1">
                   <span class="text-xs font-bold text-brand-primary">S/</span>
-                  <span class="text-2xl font-inter font-black text-brand-secondary">
-                    {{ unitPrice.toFixed(2) }}
+                  <span class="text-2xl font-inter font-black text-brand-secondary tabular-nums">
+                    {{ totalPrice.toFixed(2) }}
                   </span>
                 </div>
               </div>
@@ -473,7 +475,7 @@ async function copyProductShareLink() {
                   >
                     <Icon name="lucide:minus" class="w-3.5 h-3.5" />
                   </button>
-                  <span class="w-9 text-center font-bold text-sm font-inter text-brand-secondary">
+                  <span class="w-9 text-center font-bold text-sm font-inter text-brand-secondary tabular-nums">
                     {{ quantity }}
                   </span>
                   <button 
@@ -492,10 +494,10 @@ async function copyProductShareLink() {
                   @click="handleAdd"
                   type="button"
                   :disabled="!isAvailable"
-                  class="flex-1 py-3.5 px-6 rounded-full bg-brand-primary hover:bg-brand-secondary text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-soft-sm hover:shadow-soft-md transition-all active:scale-95 cursor-pointer disabled:bg-brand-cream/80 disabled:text-brand-primary/40 disabled:cursor-not-allowed"
+                  class="flex-1 py-3.5 px-5 rounded-full bg-brand-primary hover:bg-brand-secondary text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-soft-sm hover:shadow-soft-md transition-all active:scale-95 cursor-pointer whitespace-nowrap disabled:bg-brand-cream/80 disabled:text-brand-primary/40 disabled:cursor-not-allowed"
                 >
                   <Icon name="lucide:shopping-bag" class="w-4 h-4" />
-                  <span>{{ isAvailable ? `Agregar (S/ ${totalPrice.toFixed(2)})` : (isStoreClosed ? 'Tienda pausada temporalmente' : (isPaused ? 'No disponible por el momento' : 'Agotado por hoy')) }}</span>
+                  <span>{{ isAvailable ? (quantity > 1 ? `Agregar · S/ ${totalPrice.toFixed(2)}` : 'Agregar al pedido') : (isStoreClosed ? 'Tienda pausada temporalmente' : (isPaused ? 'No disponible por el momento' : 'Agotado por hoy')) }}</span>
                 </button>
               </div>
             </div>
