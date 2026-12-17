@@ -58,6 +58,26 @@ const activeProduct = computed<ProductRow | null | undefined>({
   set: (val) => emit('update:modelValue', val ?? null)
 })
 
+// Parámetros globales de costeo desde store_settings (Admin)
+const { data: adminSettingsRes } = useFetch<{
+  success: boolean
+  data?: {
+    commerce?: {
+      target_profit_margin_percent?: number
+      default_packaging_cost?: number
+      default_utilities_cost?: number
+      default_labor_cost?: number
+    }
+  }
+}>('/api/admin/settings', { lazy: true })
+
+const recipeCostDefaults = computed(() => ({
+  targetMarginPercent: Number(adminSettingsRes.value?.data?.commerce?.target_profit_margin_percent ?? 30),
+  packaging: Number(adminSettingsRes.value?.data?.commerce?.default_packaging_cost ?? 0),
+  utilities: Number(adminSettingsRes.value?.data?.commerce?.default_utilities_cost ?? 0),
+  labor: Number(adminSettingsRes.value?.data?.commerce?.default_labor_cost ?? 0)
+}))
+
 const {
   recipeItems,
   additionalCosts,
@@ -75,7 +95,21 @@ const {
   exportToExcel,
   publishProduct,
   resetRecipeState
-} = useAdminRecipes(activeProduct)
+} = useAdminRecipes(activeProduct, recipeCostDefaults)
+
+watch(recipeCostDefaults, (next) => {
+  if (
+    Number(additionalCosts.value.packaging) === 0 &&
+    Number(additionalCosts.value.utilities) === 0 &&
+    Number(additionalCosts.value.labor) === 0
+  ) {
+    additionalCosts.value = {
+      packaging: next.packaging,
+      utilities: next.utilities,
+      labor: next.labor
+    }
+  }
+}, { immediate: true })
 
 // Cargar tandas al montar
 onMounted(async () => {

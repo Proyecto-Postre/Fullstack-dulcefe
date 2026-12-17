@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 import type { PublicOrderTrackingDTO } from '~/types/tracking'
 import { buildWhatsAppUrl } from '~/utils/whatsapp'
+import { useStoreSettings } from '~/composables/useStoreSettings'
 
 const route = useRoute()
 const token = route.params.token as string
@@ -18,6 +19,7 @@ const { data: order, pending, error, refresh } = await useFetch<PublicOrderTrack
 let eventSource: EventSource | null = null
 
 onMounted(() => {
+  loadSettings()
   if (typeof window !== 'undefined' && 'EventSource' in window && token) {
     eventSource = new EventSource(`/api/orders/track/${token}/stream`)
 
@@ -50,7 +52,8 @@ onUnmounted(() => {
 })
 
 const config = useRuntimeConfig()
-const businessPhone = String(config.public?.whatsappNumber || '51998265700')
+const { settings: storeSettings, loadSettings } = useStoreSettings()
+const businessPhone = computed(() => storeSettings.value.store.whatsapp_number || String(config.public?.whatsappNumber || '51998265700'))
 
 // Enlace de soporte WhatsApp reactivo ante cualquier estado de carga del pedido
 const whatsappSupportUrl = computed(() => {
@@ -61,7 +64,7 @@ const whatsappSupportUrl = computed(() => {
     : shortId
       ? `¡Hola Dulce Fe! Tengo una consulta sobre mi pedido ${shortId}.`
       : '¡Hola Dulce Fe! Tengo una consulta sobre mi pedido.'
-  return buildWhatsAppUrl(businessPhone, msg)
+  return buildWhatsAppUrl(businessPhone.value, msg)
 })
 
 function fallbackCopyText(text: string): boolean {
