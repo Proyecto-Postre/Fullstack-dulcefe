@@ -72,3 +72,18 @@ Al consolidar la operación de Dulce Fe como pastelería **100% a pedido** antes
 4. **Blindaje de Checkout y Carrito (`server/utils/checkout-product-guard.ts` y `useCartStore.reconcileWithCatalog`):**
    * El servidor rechaza con `422 PRODUCT_UNAVAILABLE` cualquier intento de compra de productos pausados (`is_available = false`) u ocultos (`is_visible = false`).
    * El checkout sincroniza el carrito local contra `/api/products` al cargar para retirar ítems deshabilitados y actualizar precios vigentes.
+
+---
+
+## 8. Adenda 2026-12-17: Inventario Flexible con Stock Negativo y `+ Compra` (ERP Opción 2)
+
+En la operación diaria de una pastelería a pedido, los insumos se compran frecuentemente el mismo día o justo antes de hornear. Bloquear de forma rígida con `409 INSUFFICIENT_STOCK` impedía pasar pedidos a preparación cuando el stock físico ya estaba en cocina pero aún no se había cargado la boleta de compra en el sistema.
+
+### Cambios formalizados
+1. **Deducción configurable (`operations.strict_inventory_deduction` en `store_settings`, default `false`):**
+   * **Modo Flexible (`false`, por defecto):** Al pasar una orden a `processing`, `OrderService.updateOrderStatus` descuenta los insumos en `raw_materials.stock` permitiendo saldos negativos (`stock_before - needed`), congela el `cost_snapshot` de costos de la orden y retorna `inventory_warnings` como advertencias no bloqueantes en el Kanban de Pedidos y en Cocina (KDS).
+   * **Modo Estricto (`true`, opcional):** Activándolo en Configuración, el sistema vuelve a bloquear con `409 INSUFFICIENT_STOCK` cualquier pase a preparación sin stock suficiente.
+2. **Reposición aditiva `+ Compra` (`POST /api/raw-materials/:id/restock`):**
+   * En lugar de sobrescribir manualmente el saldo, suma la cantidad comprada sobre el stock actual (incluyendo saldos negativos: ej. `-500 g + 1000 g = +500 g`), actualiza opcionalmente `purchase_price` / `purchase_quantity` y registra trazabilidad en `inventory_movements` y `audit_events`.
+3. **Motor de capacidad seguro con negativos (`server/utils/production-capacity.ts`):**
+   * `computeProductCapacity` normaliza cualquier insumo con stock negativo a `0` (`Math.max(0, available)`) para reportar `out_of_materials` (`0` unidades producibles) sin generar capacidades negativas.

@@ -29,7 +29,7 @@ Se implementó el modelo **ERP Opción 2 (Inventario Flexible con Saldo Negativo
 
 ### 2.2 Flujo `+ Compra` (`POST /api/raw-materials/:id/restock`)
 - Se creó `InventoryService.restockMaterial` y el endpoint `POST /api/raw-materials/:id/restock` ([[POST-api-raw-materials-id-restock]]).
-- En lugar de sobrescribir el stock manualmente, suma la cantidad comprada sobre el saldo actual (`-500 g + 1000 g = +500 g`), permite actualizar el `purchase_price` del paquete y registra la operación en `inventory_movements` (`type: 'restock'`) y `audit_events`.
+- En lugar de sobrescribir el stock manualmente, suma la cantidad comprada sobre el saldo actual (`-500 g + 1000 g = +500 g`), permite actualizar `purchase_price` y `purchase_quantity` si varió el empaque/precio y registra la operación en `inventory_movements` (`type: 'manual_adjustment'`) y `audit_events` (`action: 'stock.adjust'`).
 - En `AdminMaterialsTab.vue` se añadió el botón `+ Compra` con modal de vista previa del nuevo saldo y alertas en rojo (`Pendiente de compra`) para insumos con `stock < 0`.
 - En `AdminDashboardTab.vue` los insumos en saldo negativo muestran etiqueta `Negativo` y el déficit por comprar.
 
@@ -59,5 +59,5 @@ Todas las cantidades de ingredientes en `base_recipe_items` se registraron estri
 
 ## 4. Pendientes Explícitos (Próxima Iteración)
 
-- **3 familias de recetas pendientes de entrega por negocio:** Mini Tartaletas (sabores), Kekes y Vasos Cuchareables 12 oz.
+- **3 familias de recetas pendientes de entrega por negocio (22 productos) + 1 combo mixto (`Combo Bocaditos Surtidos`):** Mini Tartaletas (sabores), Kekes y Vasos Cuchareables 12 oz.
 - **Replicación a Producción (`rklxfrwzuwjvnfcdhmei`):** Se ejecutará únicamente después de validar el funcionamiento completo en `dulcefe-dev` y completar las recetas pendientes.
