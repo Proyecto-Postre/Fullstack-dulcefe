@@ -187,6 +187,76 @@ function openEditMaterial(item: RawMaterialRow): void {
   selectedMaterial.value = item
   showModal.value = true
 }
+
+// Modal de Registro Rápido de Compra (+ Compra)
+const showRestockModal = ref(false)
+const restockTarget = ref<RawMaterialRow | null>(null)
+const restockQuantity = ref<number | string>('')
+const restockPrice = ref<number | string>('')
+const restockReason = ref('')
+const isSubmittingRestock = ref(false)
+
+const restockPreviewAfter = computed<number>(() => {
+  const current = Number(restockTarget.value?.stock ?? 0)
+  const added = Number(restockQuantity.value || 0)
+  if (!Number.isFinite(added)) return current
+  return Number((current + added).toFixed(4))
+})
+
+function openRestockModal(item: RawMaterialRow): void {
+  restockTarget.value = item
+  restockQuantity.value = Number(item.purchase_quantity ?? 1) || 1
+  restockPrice.value = Number(item.purchase_price ?? 0)
+  restockReason.value = ''
+  showRestockModal.value = true
+}
+
+function closeRestockModal(): void {
+  if (isSubmittingRestock.value) return
+  showRestockModal.value = false
+  restockTarget.value = null
+}
+
+async function submitRestock(): Promise<void> {
+  if (!restockTarget.value) return
+  const qty = Number(restockQuantity.value)
+  if (!Number.isFinite(qty) || qty <= 0) {
+    toast.error('Ingresa una cantidad comprada mayor a 0')
+    return
+  }
+
+  isSubmittingRestock.value = true
+  try {
+    const payload: Record<string, unknown> = {
+      quantity_added: qty,
+      reason: restockReason.value.trim() || 'Compra / Reposición de almacén'
+    }
+    if (restockPrice.value !== '' && !isNaN(Number(restockPrice.value)) && Number(restockPrice.value) >= 0) {
+      payload.purchase_price = Number(restockPrice.value)
+    }
+
+    const res = await $fetch<{
+      success: boolean
+      balance?: { stock_before: number; quantity_delta: number; stock_after: number }
+    }>(`/api/raw-materials/${restockTarget.value.id}/restock`, {
+      method: 'POST',
+      body: payload
+    })
+
+    const after = res.balance?.stock_after ?? restockPreviewAfter.value
+    toast.success(`Compra registrada en ${restockTarget.value.name}`, {
+      description: `Nuevo saldo: ${after} ${restockTarget.value.unit}`
+    })
+    showRestockModal.value = false
+    restockTarget.value = null
+    emit('refresh')
+  } catch (err: unknown) {
+    const fetchErr = err as { data?: { statusMessage?: string }; message?: string }
+    toast.error('Error al registrar compra: ' + (fetchErr.data?.statusMessage || fetchErr.message || 'Error desconocido'))
+  } finally {
+    isSubmittingRestock.value = false
+  }
+}
 </script>
 <template>
   <div class="space-y-3.5 sm:space-y-4">
@@ -401,18 +471,37 @@ function openEditMaterial(item: RawMaterialRow): void {
                       @change="updateStockInline(item, $event)"
                       type="number"
                       step="any"
-                      class="w-16 px-1.5 py-0.5 bg-[#F4F1E1]/40 border border-[#4A5D23]/20 rounded-md text-xs font-bold text-center text-[#2A321B] focus:outline-none focus:bg-white focus:border-[#4A5D23]"
+                      :class="[
+                        'w-16 px-1.5 py-0.5 border rounded-md text-xs font-bold text-center focus:outline-none focus:bg-white focus:border-[#4A5D23]',
+                        Number(item.stock ?? 0) < 0
+                          ? 'bg-red-50 border-red-300 text-red-700'
+                          : 'bg-[#F4F1E1]/40 border-[#4A5D23]/20 text-[#2A321B]'
+                      ]"
                       :aria-label="`Editar stock de ${item.name}`"
                     />
                     <span class="text-[10px] font-bold text-[#4A5D23]/60">{{ item.unit }}</span>
                   </div>
+                  <p v-if="Number(item.stock ?? 0) < 0" class="text-[10px] font-bold text-red-700 mt-0.5">
+                    Pendiente de compra
+                  </p>
                 </div>
               </div>
             </div>
 
             <!-- Pie de la Tarjeta: Barra de Acciones para el Pulgar -->
-            <div class="border-t border-[#4A5D23]/10 bg-[#F4F1E1]/30 grid grid-cols-2 divide-x divide-[#4A5D23]/10">
-              <!-- 1. Editar -->
+            <div class="border-t border-[#4A5D23]/10 bg-[#F4F1E1]/30 grid grid-cols-3 divide-x divide-[#4A5D23]/10">
+              <!-- 1. + Compra -->
+              <button
+                @click="openRestockModal(item)"
+                type="button"
+                class="h-10 flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-50 active:bg-emerald-100 transition-colors cursor-pointer"
+                :aria-label="`Registrar compra de ${item.name}`"
+              >
+                <Icon name="lucide:plus-circle" class="w-3.5 h-3.5 text-emerald-700" />
+                <span>+ Compra</span>
+              </button>
+
+              <!-- 2. Editar -->
               <button
                 @click="openEditMaterial(item)"
                 type="button"
@@ -423,7 +512,7 @@ function openEditMaterial(item: RawMaterialRow): void {
                 <span>Editar</span>
               </button>
 
-              <!-- 2. Eliminar -->
+              <!-- 3. Eliminar -->
               <button
                 @click="openDeleteModal(item.id, item.name || '')"
                 type="button"
@@ -495,24 +584,44 @@ function openEditMaterial(item: RawMaterialRow): void {
                     </span>
                   </td>
 
-                  <!-- Stock Actual (con edición inline rápida) -->
+                  <!-- Stock Actual (con edición inline rápida y alerta de saldo negativo) -->
                   <td class="py-2.5 sm:py-3 px-5 sm:px-6 text-center">
-                    <div class="inline-flex items-center gap-1">
-                      <input
-                        :value="item.stock ?? 0"
-                        @change="updateStockInline(item, $event)"
-                        type="number"
-                        step="any"
-                        class="w-18 sm:w-20 px-2 py-1 bg-[#F4F1E1]/40 border border-[#4A5D23]/20 rounded-lg text-xs font-bold text-center text-[#2A321B] focus:outline-none focus:border-[#4A5D23]"
-                        aria-label="Editar stock físico"
-                      />
-                      <span class="text-[10px] font-bold text-[#4A5D23]/60">{{ item.unit }}</span>
+                    <div class="inline-flex flex-col items-center">
+                      <div class="inline-flex items-center gap-1">
+                        <input
+                          :value="item.stock ?? 0"
+                          @change="updateStockInline(item, $event)"
+                          type="number"
+                          step="any"
+                          :class="[
+                            'w-18 sm:w-20 px-2 py-1 border rounded-lg text-xs font-bold text-center focus:outline-none focus:border-[#4A5D23]',
+                            Number(item.stock ?? 0) < 0
+                              ? 'bg-red-50 border-red-300 text-red-700'
+                              : 'bg-[#F4F1E1]/40 border-[#4A5D23]/20 text-[#2A321B]'
+                          ]"
+                          aria-label="Editar stock físico"
+                        />
+                        <span class="text-[10px] font-bold text-[#4A5D23]/60">{{ item.unit }}</span>
+                      </div>
+                      <span v-if="Number(item.stock ?? 0) < 0" class="text-[10px] font-bold text-red-700 mt-0.5">
+                        Pendiente compra
+                      </span>
                     </div>
                   </td>
 
                   <!-- Acciones -->
                   <td class="py-2.5 sm:py-3 px-5 sm:px-6 text-right">
                     <div class="inline-flex items-center gap-1.5">
+                      <button
+                        @click="openRestockModal(item)"
+                        type="button"
+                        class="px-2.5 h-8 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-700 hover:text-white transition-all inline-flex items-center gap-1 text-[11px] font-bold shadow-xs cursor-pointer"
+                        title="Sumar compra / reposición al saldo actual"
+                        aria-label="Registrar compra"
+                      >
+                        <Icon name="lucide:plus" class="w-3.5 h-3.5" />
+                        <span>Compra</span>
+                      </button>
                       <button
                         @click="openEditMaterial(item)"
                         type="button"
@@ -601,6 +710,120 @@ function openEditMaterial(item: RawMaterialRow): void {
       @close="showModal = false"
       @saved="emit('refresh')"
     />
+
+    <!-- Modal de Registro Rápido de Compra (+ Compra) -->
+    <ClientOnly>
+      <Teleport to="#admin-modal-portal">
+        <div
+          v-if="showRestockModal && restockTarget"
+          class="fixed inset-0 z-[9999] flex items-center justify-center p-4 sm:p-6 overflow-y-auto custom-scrollbar pointer-events-auto"
+        >
+          <div
+            class="fixed inset-0 bg-[#2A321B]/50 backdrop-blur-sm transition-opacity"
+            @click="closeRestockModal"
+          ></div>
+
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modal-restock-material-title"
+            class="relative w-full max-w-md bg-white rounded-[2rem] shadow-2xl overflow-hidden animate-pop border border-[#4A5D23]/10 p-6 space-y-4"
+          >
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <span class="text-[10px] font-bold uppercase tracking-widest text-emerald-700">Reposición de Almacén</span>
+                <h3 id="modal-restock-material-title" class="text-lg font-playfair font-black text-[#2A321B]">
+                  + Compra: {{ restockTarget.name }}
+                </h3>
+              </div>
+              <button
+                type="button"
+                @click="closeRestockModal"
+                class="w-8 h-8 rounded-full border border-[#4A5D23]/20 flex items-center justify-center text-[#2A321B] hover:bg-[#F4F1E1] cursor-pointer"
+                aria-label="Cerrar modal de compra"
+              >
+                <Icon name="lucide:x" class="w-4 h-4" />
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5 p-3 rounded-2xl bg-[#F4F1E1]/50 border border-[#4A5D23]/10 text-xs">
+              <div>
+                <span class="block text-[10px] font-bold uppercase text-[#4A5D23]/70">Saldo actual</span>
+                <span :class="['font-black text-sm', Number(restockTarget.stock ?? 0) < 0 ? 'text-red-700' : 'text-[#2A321B]']">
+                  {{ Number(restockTarget.stock ?? 0) }} {{ restockTarget.unit }}
+                </span>
+              </div>
+              <div class="text-right">
+                <span class="block text-[10px] font-bold uppercase text-[#4A5D23]/70">Nuevo saldo</span>
+                <span :class="['font-black text-sm', restockPreviewAfter < 0 ? 'text-red-700' : 'text-emerald-800']">
+                  {{ restockPreviewAfter }} {{ restockTarget.unit }}
+                </span>
+              </div>
+            </div>
+
+            <form @submit.prevent="submitRestock" class="space-y-3.5">
+              <div>
+                <label class="block text-[10px] font-bold text-[#4A5D23] uppercase tracking-widest mb-1">
+                  Cantidad comprada ({{ restockTarget.unit }})
+                </label>
+                <input
+                  v-model="restockQuantity"
+                  type="number"
+                  step="any"
+                  min="0.01"
+                  required
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F1E1]/35 border border-[#4A5D23]/20 text-sm font-bold text-[#2A321B] focus:outline-none focus:border-[#4A5D23]"
+                />
+              </div>
+
+              <div>
+                <label class="block text-[10px] font-bold text-[#4A5D23] uppercase tracking-widest mb-1">
+                  Precio del paquete (S/) — opcional actualizar
+                </label>
+                <input
+                  v-model="restockPrice"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F1E1]/35 border border-[#4A5D23]/20 text-sm font-bold text-[#2A321B] focus:outline-none focus:border-[#4A5D23]"
+                />
+              </div>
+
+              <div>
+                <label class="block text-[10px] font-bold text-[#4A5D23] uppercase tracking-widest mb-1">
+                  Nota / Proveedor (opcional)
+                </label>
+                <input
+                  v-model="restockReason"
+                  type="text"
+                  placeholder="Ej. Compra mercado mayorista"
+                  class="w-full px-3.5 py-2 rounded-xl bg-[#F4F1E1]/35 border border-[#4A5D23]/20 text-xs font-medium text-[#2A321B] focus:outline-none focus:border-[#4A5D23]"
+                />
+              </div>
+
+              <div class="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  @click="closeRestockModal"
+                  :disabled="isSubmittingRestock"
+                  class="px-4 py-2 rounded-xl border border-[#4A5D23]/20 text-xs font-bold text-[#2A321B] hover:bg-[#F4F1E1] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  :disabled="isSubmittingRestock"
+                  class="px-5 py-2 rounded-xl bg-[#4A5D23] text-white text-xs font-bold hover:bg-[#3C4A1C] transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <Icon v-if="isSubmittingRestock" name="lucide:loader-2" class="w-3.5 h-3.5 animate-spin" />
+                  <span>{{ isSubmittingRestock ? 'Guardando...' : 'Sumar al Stock' }}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </Teleport>
+    </ClientOnly>
 
     <!-- Modal de Confirmación de Eliminación con Identidad Dulce Fe -->
     <ClientOnly>

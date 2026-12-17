@@ -84,6 +84,7 @@ export interface StoreOperationsSettings {
   notify_email_enabled: boolean
   admin_notification_email: string
   notify_webhook_enabled: boolean
+  strict_inventory_deduction: boolean
 }
 
 export interface StoreSettings {
@@ -206,7 +207,8 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     loyalty_points_per_sol: 1,
     notify_email_enabled: true,
     admin_notification_email: '',
-    notify_webhook_enabled: true
+    notify_webhook_enabled: true,
+    strict_inventory_deduction: false
   }
 }
 

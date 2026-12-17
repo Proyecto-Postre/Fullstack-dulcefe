@@ -2,6 +2,8 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useAsyncData, navigateTo } from 'nuxt/app'
 import { useCartStore } from '~/stores/cart'
+import { useStoreSettings } from '~/composables/useStoreSettings'
+import { buildWhatsAppUrl } from '~/utils/whatsapp'
 import { toast } from 'vue-sonner'
 import type { CatalogApiResponse, CatalogProduct } from '~/types/catalog'
 import ProductDetailModal from '~/components/catalog/ProductDetailModal.vue'
@@ -26,6 +28,13 @@ const homeFaqList: FaqItem[] = [
 ]
 
 const cartStore = useCartStore()
+const runtimeConfig = useRuntimeConfig()
+const { settings: storeSettings } = useStoreSettings()
+
+const specialOrderWhatsappUrl = computed<string>(() => {
+  const rawPhone = storeSettings.value.store.whatsapp_number || String(runtimeConfig.public?.whatsappNumber || '51998265700')
+  return buildWhatsAppUrl(rawPhone, 'Hola Dulce Fe, deseo consultar sobre un pedido especial')
+})
 
 // 1. Consulta dinámica de productos desde el backend con fallback elegante
 const { data: catalogResponse } = await useAsyncData(
@@ -827,7 +836,7 @@ onBeforeUnmount(() => {
             Ver la Carta Completa
           </NuxtLink>
           <a 
-            href="https://wa.me/51998265700?text=Hola%20Dulce%20Fe,%20deseo%20consultar%20sobre%20un%20pedido%20especial"
+            :href="specialOrderWhatsappUrl"
             target="_blank"
             rel="noopener noreferrer"
             class="px-8 py-4 rounded-full bg-surface/10 hover:bg-surface/20 border border-white/20 text-white text-xs sm:text-sm font-bold uppercase tracking-wider transition-all active:scale-95 cursor-pointer flex items-center gap-2"

@@ -24,12 +24,20 @@ Ruta de acceso: `/admin` > pestaña **"Almacén"**.
 
 ---
 
-## 2. Alertas de Stock Mínimo
+## 2. Alertas de Stock Mínimo y Saldo Negativo (ERP Opción 2)
 
-Cada insumo te permite configurar un **"Stock Mínimo de Seguridad"** (ej. *2,000 gramos de Mantequilla Gloria*):
-* 🟢 **Verde:** Tienes stock suficiente para operar varios días.
-* 🟡 **Amarillo:** El ingrediente está cerca del límite. Es hora de llamar al proveedor.
-* 🔴 **Rojo:** Stock crítico o agotado. Se resalta en el panel para evitar que aceptes pedidos que no podrás hornear.
+Cada insumo muestra su estado de existencias en tiempo real:
+* **Verde:** Tienes stock suficiente para operar varios días.
+* **Amarillo:** El ingrediente está cerca del límite. Es hora de programar compra.
+* **Rojo (`Pendiente de compra` / Saldo negativo):** Cuando pasas un pedido a preparación sin haber registrado todavía la compra del insumo, el sistema **no bloquea la cocina** (modo flexible por defecto): descuenta los gramos usados y deja el saldo en negativo (ej. `-500 g`), mostrando una alerta visual en el Dashboard y en Almacén para indicarte exactamente cuánto debes reponer.
+
+> **Modo Estricto (Opcional):** Si en el futuro prefieres que el sistema impida pasar un pedido a preparación cuando falten insumos, puedes activar *"Bloqueo estricto por stock al pasar a preparación"* en `/admin` > **Configuración** > **Operaciones**.
+
+### ¿Cómo registrar una reposición con el botón `+ Compra`?
+1. En `/admin` > **Almacén**, haz clic en **`+ Compra`** en la fila del insumo comprado.
+2. Ingresa la **cantidad comprada** en su unidad base (`g`, `ml` o `und`) y, si el precio del paquete cambió, actualiza el **precio de compra**.
+3. El modal te mostrará la **vista previa del nuevo saldo** antes de guardar. Por ejemplo, si tenías `-500 g` y compras `1000 g`, el nuevo saldo queda automáticamente en `+500 g`.
+4. Al confirmar, se suma el stock sin sobrescribir el historial y queda asentado en el **Kárdex** (`inventory_movements`).
 
 ---
 

@@ -3,6 +3,7 @@ import { createError, getHeader, getRequestIP, setResponseHeader } from 'h3'
 import { serverSupabaseUser } from '#supabase/server'
 import { getAdminSupabaseClient } from '../utils/server-supabase'
 import { validateCheckoutProducts } from '../utils/checkout-product-guard'
+import { evaluateInventoryDeduction, type InventoryShortageWarning } from '../utils/inventory-deduction'
 import crypto from 'node:crypto'
 import type { Database } from '~/types/database.types'
 import type { CheckoutBodyDTO } from '../utils/schemas/checkout'
@@ -672,6 +673,7 @@ export class OrderService {
 
     let inventoryProcessed = order.inventory_processed ?? false
     let pointsAwarded = order.points_awarded ?? false
+    let inventoryWarnings: InventoryShortageWarning[] = []
 
     // 3. Transición a 'processing': Quiebre y descuento de insumos
     if (newStatus === 'processing' && !inventoryProcessed) {
@@ -786,58 +788,55 @@ export class OrderService {
               })
             }
 
-            // Verificar suficiencia de stock (Quiebre)
-            for (const mat of materials) {
-              const needed = neededMap.get(mat.id) || 0
-              const currentStock = Number(mat.stock)
-              if (currentStock < needed) {
-                throw createError({
-                  statusCode: 409,
-                  statusMessage: 'INSUFFICIENT_STOCK',
-                  data: {
-                    error: {
-                      code: 'INSUFFICIENT_STOCK',
-                      message: `Stock insuficiente del insumo '${mat.name}'. Disponible: ${currentStock} ${mat.unit}, Requerido: ${needed} ${mat.unit}.`,
-                      request_id: requestId,
-                      details: {
-                        material_id: mat.id,
-                        name: mat.name,
-                        have: currentStock,
-                        need: needed,
-                        unit: mat.unit
-                      }
+            // Evaluar suficiencia de stock según configuración (estricto vs. saldo negativo permitido)
+            const opsSettings = (await SettingsService.getFullSettingsServer(event)).operations
+            const strictInventory = Boolean(opsSettings.strict_inventory_deduction)
+            const evalResult = evaluateInventoryDeduction(materials, neededMap, strictInventory)
+
+            if (!evalResult.ok) {
+              const s = evalResult.blockingShortage
+              throw createError({
+                statusCode: 409,
+                statusMessage: 'INSUFFICIENT_STOCK',
+                data: {
+                  error: {
+                    code: 'INSUFFICIENT_STOCK',
+                    message: `Stock insuficiente del insumo '${s.name}'. Disponible: ${s.have} ${s.unit}, Requerido: ${s.need} ${s.unit}.`,
+                    request_id: requestId,
+                    details: {
+                      material_id: s.material_id,
+                      name: s.name,
+                      have: s.have,
+                      need: s.need,
+                      unit: s.unit
                     }
                   }
-                })
-              }
+                }
+              })
             }
 
-            // Descontar insumos y registrar en el libro de inventario
-            for (const mat of materials) {
-              const needed = neededMap.get(mat.id) || 0
-              const stockBefore = Number(mat.stock)
-              const stockAfter = stockBefore - needed
+            inventoryWarnings = evalResult.warnings
 
-              // Registrar en inventory_movements
+            // Descontar insumos y registrar en el libro de inventario (soporta saldo negativo en modo flexible)
+            for (const item of evalResult.deductions) {
               await supabase
                 .from('inventory_movements')
                 .insert({
-                  raw_material_id: mat.id,
+                  raw_material_id: item.material_id,
                   order_id: orderId,
                   type: 'order_consumption',
-                  quantity_delta: -needed,
-                  stock_before: stockBefore,
-                  stock_after: stockAfter,
+                  quantity_delta: -item.needed,
+                  stock_before: item.stock_before,
+                  stock_after: item.stock_after,
                   reason: `Consumo por orden ${orderId}`,
                   actor_id: adminUser.user.id,
                   request_id: requestId
                 })
 
-              // Actualizar stock oficial del insumo
               await supabase
                 .from('raw_materials')
-                .update({ stock: stockAfter })
-                .eq('id', mat.id)
+                .update({ stock: item.stock_after })
+                .eq('id', item.material_id)
             }
 
             inventoryProcessed = true
@@ -952,6 +951,7 @@ export class OrderService {
       from: oldStatus,
       to: newStatus,
       inventory_processed: inventoryProcessed,
+      inventory_warnings: inventoryWarnings,
       points_awarded: pointsAwarded
     }
   }

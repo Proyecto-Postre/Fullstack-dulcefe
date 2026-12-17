@@ -109,7 +109,9 @@ const batchIngredients = computed<BatchIngredientSummary[]>(() => {
 async function advanceOrderStatus(order: KdsOrder, nextStatus: 'processing' | 'ready' | 'completed') {
   isUpdating.value = order.id
   try {
-    await $fetch(`/api/admin/orders/${order.id}/status`, {
+    const res = await $fetch<{
+      inventory_warnings?: Array<{ name: string; after: number; unit: string }>
+    }>(`/api/admin/orders/${order.id}/status`, {
       method: 'PATCH',
       body: { status: nextStatus }
     })
@@ -120,6 +122,12 @@ async function advanceOrderStatus(order: KdsOrder, nextStatus: 'processing' | 'r
     } else {
       order.status = nextStatus
       toast.success(`Comanda actualizada a: ${nextStatus === 'processing' ? 'En Horno' : 'Lista para Despacho'}`)
+      if (res?.inventory_warnings && res.inventory_warnings.length > 0) {
+        const list = res.inventory_warnings.map((w) => `${w.name} (${w.after} ${w.unit})`).join(', ')
+        toast.warning('Insumos con saldo negativo en almacén', {
+          description: `Recuerda registrar compra de: ${list}`
+        })
+      }
     }
   } catch (err: unknown) {
     const patchErr = err as { data?: { error?: { message?: string } }; message?: string }

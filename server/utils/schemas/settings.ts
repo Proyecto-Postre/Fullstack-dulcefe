@@ -178,7 +178,8 @@ export const StoreOperationsSettingsSchema = z
       .refine((val) => val === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val), {
         message: 'El correo de notificación debe tener un formato válido'
       }),
-    notify_webhook_enabled: z.boolean()
+    notify_webhook_enabled: z.boolean(),
+    strict_inventory_deduction: z.boolean().default(false)
   })
   .superRefine((data, ctx) => {
     if (data.kds_warning_minutes <= data.kds_urgent_minutes) {
