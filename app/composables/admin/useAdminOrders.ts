@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { toast } from 'vue-sonner'
 import type {
   AdminOrder,
   OrderStatus,
@@ -108,7 +109,9 @@ export function useAdminOrders() {
     }
 
     try {
-      const result = await $fetch<StatusUpdateResult>(`/api/admin/orders/${orderId}/status`, {
+      const result = await $fetch<
+        StatusUpdateResult & { inventory_warnings?: Array<{ name: string; after: number; unit: string }> }
+      >(`/api/admin/orders/${orderId}/status`, {
         method: 'PATCH',
         body: { status: newStatus }
       })
@@ -116,6 +119,12 @@ export function useAdminOrders() {
       if (result && currentOrder) {
         currentOrder.inventory_processed = result.inventory_processed
         currentOrder.points_awarded = result.points_awarded
+      }
+      if (result?.inventory_warnings && result.inventory_warnings.length > 0) {
+        const list = result.inventory_warnings.map((w) => `${w.name} (${w.after} ${w.unit})`).join(', ')
+        toast.warning('Pedido en preparación con saldo negativo', {
+          description: `Registra la compra pendiente de: ${list}`
+        })
       }
       return true
     } catch (err: unknown) {

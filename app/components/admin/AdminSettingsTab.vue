@@ -1161,6 +1161,16 @@ onMounted(() => {
                   <input v-model="form.operations.notify_webhook_enabled" type="checkbox" class="w-4 h-4 accent-[#4A5D23]" />
                 </label>
               </div>
+              <label class="flex items-start gap-2.5 p-3 rounded-xl bg-[#F4F1E1]/40 border border-[#4A5D23]/15 cursor-pointer">
+                <input v-model="form.operations.strict_inventory_deduction" type="checkbox" class="mt-0.5 w-4 h-4 accent-[#4A5D23]" />
+                <div>
+                  <span class="block text-xs font-bold text-[#2A321B]">Bloqueo estricto por stock al pasar a preparación</span>
+                  <span class="block text-[11px] text-[#4A5D23]/70">
+                    Apagado (recomendado): permite avanzar pedidos a cocina con saldo negativo en insumos y muestra un aviso hasta registrar la compra. Prendido: bloquea el paso a cocina cuando falte stock teórico.
+                  </span>
+                </div>
+              </label>
+
               <div>
                 <label class="block text-[11px] font-bold text-[#4A5D23] mb-1">Correo destino para alertas de pedidos (opcional)</label>
                 <input

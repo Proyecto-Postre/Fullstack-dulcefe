@@ -2,12 +2,12 @@
 tipo: dashboard
 proyecto: Dulce Fe Fullstack
 stack: Nuxt 4, Vue 3.5, TypeScript, Tailwind CSS, Supabase, ExcelJS, n8n, Vitest, Playwright
-ultima_actualizacion: 2026-12-15
+ultima_actualizacion: 2026-12-17
 ---
 
 # 🍰 Dulce Fe — Centro de Comando
 
-> **Estado:** 🟢 Fases 0–8 Completadas | 🟢 320/320 Tests Pasando (100% Green) | 🌟 **Certificación Integral 10/10 Enterprise**
+> **Estado:** 🟢 Fases 0–8 Completadas | 🟢 338/338 Tests Pasando (100% Green) | 🌟 **Certificación Integral 10/10 Enterprise**
 > **Vista Gráfica:** Presiona `Ctrl + G` en Obsidian para el mapa global.
 
 ---
@@ -75,7 +75,7 @@ flowchart TD
   * **Productos:** [[GET-api-products]], [[POST-api-products]], [[GET-api-products-id]], [[PUT-api-products-id]], [[DELETE-api-products-id]], [[POST-api-products-upload]].
   * **Categorías:** [[GET-api-categories]], [[GET-api-admin-categories]], [[POST-api-admin-categories]], [[PUT-api-admin-categories-id]], [[DELETE-api-admin-categories-id]].
   * **Autenticación & Perfil:** [[GET-api-auth-profile]], [[GET-api-profile-orders]].
-  * **Materias Primas:** [[GET-api-raw-materials]], [[POST-api-raw-materials]], [[PUT-api-raw-materials-id]], [[DELETE-api-raw-materials-id]].
+  * **Materias Primas:** [[GET-api-raw-materials]], [[POST-api-raw-materials]], [[PUT-api-raw-materials-id]], [[POST-api-raw-materials-id-restock]], [[DELETE-api-raw-materials-id]].
   * **Recetas & Excel:** [[GET-api-recipes-productId]], [[POST-api-recipes]], [[DELETE-api-recipes-id]], [[GET-api-recipes-export]].
   * **Carrito (Desactivado 410):** [[GET-api-cart]], [[POST-api-cart]], [[DELETE-api-cart-productId]].
   * **Checkout & Pagos:** [[POST-api-checkout]], [[POST-api-checkout-upload-receipt]].
@@ -158,6 +158,7 @@ flowchart TD
   * [[modulo-auditoria-kardex-informe-ejecucion]] — Módulo Administrativo de Auditoría, Kárdex de Insumos, Bitácora de Eventos y Exportación Excel (303 Tests Passing).
   * [[mejora-vistas-menu-y-variantes-presentacion-informe]] — Rediseño de Vistas de Menú, Agrupación de Variantes de Presentación (Migración #20) y Catálogo Fotográfico en Storage (306 Tests Passing).
   * [[modelo-a-pedido-capacidad-insumos-y-blindaje-checkout-informe]] — Modelo 100% a Pedido (Migraciones #22 y #23), Motor de Capacidad por Insumos, Acordeón/Modal Admin, CustomSelect con Teleport y Blindaje de Checkout/Carrito (320 Tests Passing).
+  * [[escandallo-base-y-inventario-flexible-informe]] — Escandallo Base en `dulcefe-dev` (19 tandas maestras en enteros, 48 insumos calibrados) e Inventario Flexible ERP Opción 2 (stock negativo + `+ Compra`).
 
 ### 📁 05 - Operaciones & Resiliencia
 * [[playbook-operaciones]] — Variables por entorno, rotación de claves, runbook de restore V44, Vercel Git-Ops y telemetría de alertas.

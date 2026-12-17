@@ -3,6 +3,7 @@ import { createError } from 'h3'
 import type { Database } from '~/types/database.types'
 import { requireAdmin } from '../utils/require-admin'
 import { getAdminSupabaseClient } from '../utils/server-supabase'
+import { computeRestockBalance } from '../utils/inventory-deduction'
 
 export interface CreateMaterialInput {
   name: string
@@ -170,6 +171,110 @@ export class InventoryService {
     })
 
     return data
+  }
+
+  /**
+   * Registra una compra / reposición sumando quantity_added al stock actual (soporta saldos negativos).
+   */
+  static async restockMaterial(
+    event: H3Event,
+    id: number,
+    dto: {
+      quantity_added: number
+      purchase_price?: number
+      purchase_quantity?: number
+      reason?: string
+    },
+    requestId: string
+  ) {
+    const adminUser = await requireAdmin(event)
+    const supabase = await getAdminSupabaseClient(event)
+
+    const qtyAdded = Number(dto.quantity_added)
+    if (!Number.isFinite(qtyAdded) || qtyAdded <= 0) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'La cantidad comprada debe ser mayor a 0.'
+      })
+    }
+
+    const { data: existing, error: fetchErr } = await supabase
+      .from('raw_materials')
+      .select('id, name, stock, unit, purchase_price, purchase_quantity')
+      .eq('id', id)
+      .single()
+
+    if (fetchErr || !existing) {
+      throw createError({
+        statusCode: 404,
+        statusMessage: 'NOT_FOUND',
+        data: {
+          error: {
+            code: 'NOT_FOUND',
+            message: `Materia prima con ID ${id} no encontrada.`,
+            request_id: requestId
+          }
+        }
+      })
+    }
+
+    const balance = computeRestockBalance(Number(existing.stock ?? 0), qtyAdded)
+    const updatePayload: Database['public']['Tables']['raw_materials']['Update'] = {
+      stock: balance.stock_after
+    }
+
+    if (dto.purchase_price !== undefined && Number.isFinite(Number(dto.purchase_price)) && Number(dto.purchase_price) >= 0) {
+      updatePayload.purchase_price = Number(dto.purchase_price)
+    }
+    if (dto.purchase_quantity !== undefined && Number.isFinite(Number(dto.purchase_quantity)) && Number(dto.purchase_quantity) > 0) {
+      updatePayload.purchase_quantity = Number(dto.purchase_quantity)
+    }
+
+    const { data, error } = await supabase
+      .from('raw_materials')
+      .update(updatePayload)
+      .eq('id', id)
+      .select()
+      .single()
+
+    if (error || !data) {
+      throw createError({
+        statusCode: 500,
+        statusMessage: 'INTERNAL_ERROR',
+        data: {
+          error: {
+            code: 'INTERNAL_ERROR',
+            message: `Error al registrar compra de insumo: ${error?.message}`,
+            request_id: requestId
+          }
+        }
+      })
+    }
+
+    await supabase.from('inventory_movements').insert({
+      raw_material_id: id,
+      type: 'manual_adjustment',
+      quantity_delta: balance.quantity_delta,
+      stock_before: balance.stock_before,
+      stock_after: balance.stock_after,
+      reason: dto.reason?.trim() || 'Compra / Reposición de almacén',
+      actor_id: adminUser.user.id,
+      request_id: requestId
+    })
+
+    await supabase.from('audit_events').insert({
+      actor_id: adminUser.user.id,
+      action: 'stock.adjust',
+      entity: 'raw_materials',
+      entity_id: String(id),
+      result: 'ok',
+      request_id: requestId
+    })
+
+    return {
+      material: data,
+      ...balance
+    }
   }
 
   static async deleteMaterial(event: H3Event, id: number, requestId: string) {
