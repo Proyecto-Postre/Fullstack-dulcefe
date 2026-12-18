@@ -71,3 +71,19 @@ $$\text{Costo Total} = \text{Masa (S/ 14.17)} + \text{Empaque (S/ 4.90)} = \math
 * Si tu **Precio de Venta** en la web es **S/ 55.00**:
   * Tu **Margen Bruto** es de **S/ 35.93 (65.3% de ganancia)**.
 * ¡Tienes la certeza matemática de que nunca venderás un postre a pérdida!
+
+---
+
+## 4. Composición Multi-Tanda (Bases Compartidas y Combos Surtidos)
+
+Un mismo producto puede componerse de **varias tandas o bases compartidas al mismo tiempo** usando el botón **`+ Agregar base`** dentro del modal de Composición de Tanda y Empaques (`ProductBatchMappingModal.vue`):
+
+* **Ejemplo 1 — Mini Tartaletas de Maracuyá (Caja x12):**
+  * `Base: Masa Sablée Mini Tartaleta (5 cm)` -> `12` de `30 und`
+  * `Base: Crema Pastelera Universal` -> `12` de `30 und`
+  * `Cobertura: Mini Tartaletas de Maracuyá` -> `12` de `30 und`
+  * Empaques: `1` Caja de bocaditos + `12` Pirotines
+* **Ejemplo 2 — Bocaditos de Hojaldre y Empanaditas:**
+  * Comparten `Base: Masa Hojaldre Madre` (`150 und`) o `Base: Masa y Aderezo de Empanaditas` (`35 und`) + su tanda de relleno o proteína correspondiente.
+* **Ejemplo 3 — Combos Surtidos:**
+  * Puedes agregar varias tandas distintas en un mismo pack (ej. `10` piezas de cada sabor) y el sistema calcula el costo total, la capacidad de producción agrupando insumos repetidos y el descuento exacto en almacén.

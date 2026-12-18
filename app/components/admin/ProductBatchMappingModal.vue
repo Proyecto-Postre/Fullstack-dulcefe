@@ -12,6 +12,12 @@ interface FormPackaging {
   quantity_used: number | ''
 }
 
+interface FormMappingRow {
+  batch_id: number | ''
+  recipe_yield_id: number | ''
+  units_contained: number | ''
+}
+
 const props = defineProps<{
   show: boolean
   product: ProductRow | null
@@ -24,9 +30,7 @@ const emit = defineEmits<{
   (e: 'saved', composition: ProductBatchComposition): void
 }>()
 
-const selectedBatchId = ref<number | ''>('')
-const selectedYieldId = ref<number | ''>('')
-const unitsContained = ref<number | ''>(1)
+const mappingRows = ref<FormMappingRow[]>([])
 const packagingItems = ref<FormPackaging[]>([])
 
 const isLoading = ref(false)
@@ -53,14 +57,22 @@ async function loadProductComposition(productId: number) {
     )
     if (res?.success && res.data) {
       const comp = res.data
-      if (comp.mapping) {
-        selectedBatchId.value = comp.mapping.base_recipe_id
-        selectedYieldId.value = comp.mapping.recipe_yield_id
-        unitsContained.value = comp.mapping.units_contained
+      const list = comp.mappings && comp.mappings.length > 0
+        ? comp.mappings
+        : (comp.mapping ? [comp.mapping] : [])
+
+      if (list.length > 0) {
+        mappingRows.value = list.map((m) => ({
+          batch_id: m.base_recipe_id,
+          recipe_yield_id: m.recipe_yield_id,
+          units_contained: m.units_contained
+        }))
       } else {
-        selectedBatchId.value = props.batchRecipes[0]?.id || ''
-        selectedYieldId.value = props.batchRecipes[0]?.yields[0]?.id || ''
-        unitsContained.value = 1
+        mappingRows.value = [{
+          batch_id: props.batchRecipes[0]?.id || '',
+          recipe_yield_id: props.batchRecipes[0]?.yields[0]?.id || '',
+          units_contained: 1
+        }]
       }
 
       if (comp.packaging_items && comp.packaging_items.length > 0) {
@@ -79,29 +91,59 @@ async function loadProductComposition(productId: number) {
   }
 }
 
-const activeBatch = computed<BaseRecipeDetail | null>(() => {
-  if (!selectedBatchId.value) return null
-  return props.batchRecipes.find((b) => b.id === Number(selectedBatchId.value)) || null
-})
+function getBatchForRow(row: FormMappingRow): BaseRecipeDetail | null {
+  if (!row.batch_id) return null
+  return props.batchRecipes.find((b) => b.id === Number(row.batch_id)) || null
+}
 
-const activeYield = computed(() => {
-  if (!activeBatch.value || !selectedYieldId.value) return null
-  return activeBatch.value.yields.find((y) => y.id === Number(selectedYieldId.value)) || null
-})
+function getYieldOptionsForRow(row: FormMappingRow) {
+  const b = getBatchForRow(row)
+  if (!b) return []
+  return b.yields.map((y) => ({
+    label: y.size_name,
+    sublabel: `Rinde ${y.yield_units} u — S/ ${y.unit_cost.toFixed(2)}/u`,
+    value: y.id
+  }))
+}
 
-watch(selectedBatchId, (newBatchId) => {
-  if (newBatchId) {
-    const b = props.batchRecipes.find((x) => x.id === Number(newBatchId))
-    if (b && b.yields.length > 0) {
-      const alreadyHasYield = b.yields.some((y) => y.id === Number(selectedYieldId.value))
-      if (!alreadyHasYield && b.yields[0]) {
-        selectedYieldId.value = b.yields[0].id ?? ''
-      }
-    } else {
-      selectedYieldId.value = ''
+function getYieldForRow(row: FormMappingRow) {
+  const b = getBatchForRow(row)
+  if (!b || !row.recipe_yield_id) return null
+  return b.yields.find((y) => y.id === Number(row.recipe_yield_id)) || null
+}
+
+function onRowBatchChange(row: FormMappingRow, newBatchId: unknown) {
+  row.batch_id = newBatchId === '' || newBatchId === null || newBatchId === undefined ? '' : Number(newBatchId)
+  const b = getBatchForRow(row)
+  if (b && b.yields.length > 0) {
+    const alreadyHas = b.yields.some((y) => y.id === Number(row.recipe_yield_id))
+    if (!alreadyHas && b.yields[0]) {
+      row.recipe_yield_id = b.yields[0].id ?? ''
     }
+  } else {
+    row.recipe_yield_id = ''
   }
-})
+}
+
+function getRowDoughCost(row: FormMappingRow): number {
+  const y = getYieldForRow(row)
+  if (!y || !row.units_contained) return 0
+  return Number(((y.unit_cost || 0) * Number(row.units_contained)).toFixed(2))
+}
+
+function addMappingRow() {
+  const defaultBatch = props.batchRecipes[0]
+  mappingRows.value.push({
+    batch_id: defaultBatch?.id || '',
+    recipe_yield_id: defaultBatch?.yields[0]?.id || '',
+    units_contained: 1
+  })
+}
+
+function removeMappingRow(index: number) {
+  if (mappingRows.value.length <= 1) return
+  mappingRows.value.splice(index, 1)
+}
 
 // Insumos ordenados alfabéticamente
 const sortedMaterials = computed(() => {
@@ -113,15 +155,6 @@ const batchOptions = computed(() => {
     label: b.name,
     sublabel: `Costo tanda S/ ${b.total_batch_cost.toFixed(2)} (${b.items.length} insumos)`,
     value: b.id
-  }))
-})
-
-const yieldOptions = computed(() => {
-  if (!activeBatch.value) return []
-  return activeBatch.value.yields.map((y) => ({
-    label: y.size_name,
-    sublabel: `Rinde ${y.yield_units} u — S/ ${y.unit_cost.toFixed(2)}/u`,
-    value: y.id
   }))
 })
 
@@ -156,11 +189,13 @@ function removePackaging(index: number) {
   packagingItems.value.splice(index, 1)
 }
 
-// Costos en tiempo real
+// Costos en tiempo real (suma todas las tandas/bases vinculadas)
 const doughCost = computed<number>(() => {
-  if (!activeYield.value || !unitsContained.value) return 0
-  const pieceCost = activeYield.value.unit_cost || 0
-  return Number((pieceCost * Number(unitsContained.value)).toFixed(2))
+  let sum = 0
+  for (const row of mappingRows.value) {
+    sum += getRowDoughCost(row)
+  }
+  return Number(sum.toFixed(2))
 })
 
 const packagingTotalCost = computed<number>(() => {
@@ -179,6 +214,10 @@ const productSalePrice = computed<number>(() => {
   return Number(props.product?.price || 0)
 })
 
+const hasValidMappings = computed(() => {
+  return mappingRows.value.some((row) => row.recipe_yield_id !== '' && Number(row.units_contained) > 0)
+})
+
 const margins = computed(() => {
   return calculateProductMargins(productSalePrice.value, totalProductionCost.value)
 })
@@ -193,10 +232,18 @@ async function handleSave() {
   hasSubmitted.value = true
   errorMessage.value = ''
 
-  if (!selectedYieldId.value || !unitsContained.value || Number(unitsContained.value) <= 0) {
-    errorMessage.value = 'Selecciona una tanda base, un corte y la cantidad de piezas contenidas.'
+  const validMappings = mappingRows.value
+    .filter((row) => row.recipe_yield_id !== '' && Number(row.units_contained) > 0)
+    .map((row) => ({
+      product_id: props.product!.id,
+      recipe_yield_id: Number(row.recipe_yield_id),
+      units_contained: Number(row.units_contained)
+    }))
+
+  if (validMappings.length === 0) {
+    errorMessage.value = 'Agrega al menos una tanda base, un corte y la cantidad de piezas contenidas.'
     toast.error('Datos incompletos', {
-      description: 'Selecciona una tanda, corte y cantidad válida de piezas.'
+      description: 'Selecciona al menos una tanda, corte y cantidad válida de piezas.'
     })
     return
   }
@@ -213,10 +260,7 @@ async function handleSave() {
 
     const payload = {
       product_id: props.product.id,
-      mapping: {
-        recipe_yield_id: Number(selectedYieldId.value),
-        units_contained: Number(unitsContained.value)
-      },
+      mappings: validMappings,
       packaging_items: validPackagings
     }
 
@@ -306,89 +350,125 @@ async function handleSave() {
             </div>
 
             <template v-else>
-              <!-- Sección 1: Selección de Tanda Base y Formato -->
+              <!-- Sección 1: Selección de Tandas / Bases (Composición Multi-Tanda) -->
               <div class="p-3.5 sm:p-4 bg-gradient-to-br from-brand-cream/40 via-brand-cream/20 to-surface rounded-2xl border border-brand-primary/15 shadow-2xs space-y-3">
                 <div class="flex items-center justify-between gap-2">
                   <div class="flex items-center gap-2 min-w-0">
                     <div class="w-6 h-6 rounded-lg bg-brand-primary/10 text-brand-primary flex items-center justify-center shrink-0">
                       <Icon name="lucide:layers" class="w-3.5 h-3.5" />
                     </div>
-                    <span class="text-xs font-black text-brand-secondary uppercase tracking-wider truncate">
-                      1. Porción de Tanda Base
-                    </span>
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      <span class="text-xs font-black text-brand-secondary uppercase tracking-wider truncate">
+                        1. Tandas y Bases del Producto
+                      </span>
+                      <span
+                        v-if="mappingRows.length > 0"
+                        class="px-1.5 py-0.5 rounded-full bg-brand-primary/15 text-brand-primary text-[10px] font-black"
+                      >
+                        {{ mappingRows.length }}
+                      </span>
+                    </div>
                   </div>
-                  <div v-if="activeYield" class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-brand-primary/10 text-brand-primary text-[10px] font-bold">
-                    <span>{{ activeYield.size_name }}</span>
-                    <span>•</span>
-                    <span>S/ {{ activeYield.unit_cost.toFixed(2) }}/u</span>
-                  </div>
+                  <button
+                    type="button"
+                    @click="addMappingRow"
+                    class="h-7 px-2.5 rounded-xl bg-brand-primary text-white hover:bg-[#3C4A1C] text-[11px] font-bold flex items-center gap-1 shadow-2xs active:scale-95 transition-all cursor-pointer shrink-0"
+                  >
+                    <Icon name="lucide:plus" class="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>Agregar base</span>
+                  </button>
                 </div>
 
-                <div class="grid grid-cols-12 gap-2.5 sm:gap-3">
-                  <!-- Tanda Base Maestra (Fila completa en móvil, 6 cols en desktop) -->
-                  <div class="col-span-12 sm:col-span-6" :style="{ zIndex: 30 }">
-                    <label class="block text-[10px] font-bold text-brand-primary uppercase tracking-widest mb-1">
-                      Tanda Base Maestra *
-                    </label>
-                    <CustomSelect
-                      v-model="selectedBatchId"
-                      :options="batchOptions"
-                      placeholder="Selecciona una tanda..."
-                      size="sm"
-                      bgClass="bg-white"
-                      :class="hasSubmitted && !selectedBatchId ? 'ring-2 ring-red-400/30 rounded-xl' : ''"
-                    />
-                  </div>
+                <div class="space-y-2.5">
+                  <div
+                    v-for="(row, idx) in mappingRows"
+                    :key="idx"
+                    class="p-2.5 sm:p-3 rounded-xl bg-white/80 border border-brand-primary/10 space-y-2"
+                  >
+                    <div class="grid grid-cols-12 gap-2 sm:gap-2.5 items-end">
+                      <!-- Tanda Base Maestra -->
+                      <div class="col-span-12 sm:col-span-6">
+                        <label class="block text-[10px] font-bold text-brand-primary uppercase tracking-widest mb-1">
+                          Tanda / Base #{{ idx + 1 }} *
+                        </label>
+                        <CustomSelect
+                          :model-value="row.batch_id"
+                          @update:model-value="onRowBatchChange(row, $event)"
+                          :options="batchOptions"
+                          placeholder="Selecciona una tanda..."
+                          size="sm"
+                          bgClass="bg-white"
+                          :class="hasSubmitted && !row.batch_id ? 'ring-2 ring-red-400/30 rounded-xl' : ''"
+                        />
+                      </div>
 
-                  <!-- Corte de Rendimiento (7 cols en móvil, 4 cols en desktop) -->
-                  <div class="col-span-7 sm:col-span-4" :style="{ zIndex: 29 }">
-                    <label class="block text-[10px] font-bold text-brand-primary uppercase tracking-widest mb-1 truncate">
-                      Corte / Tamaño *
-                    </label>
-                    <CustomSelect
-                      v-model="selectedYieldId"
-                      :options="yieldOptions"
-                      :disabled="!activeBatch || yieldOptions.length === 0"
-                      placeholder="Selecciona corte..."
-                      size="sm"
-                      bgClass="bg-white"
-                      :class="hasSubmitted && !selectedYieldId ? 'ring-2 ring-red-400/30 rounded-xl' : ''"
-                    />
-                  </div>
+                      <!-- Corte de Rendimiento -->
+                      <div class="col-span-7 sm:col-span-3">
+                        <label class="block text-[10px] font-bold text-brand-primary uppercase tracking-widest mb-1 truncate">
+                          Corte / Tamaño *
+                        </label>
+                        <CustomSelect
+                          v-model="row.recipe_yield_id"
+                          :options="getYieldOptionsForRow(row)"
+                          :disabled="!row.batch_id || getYieldOptionsForRow(row).length === 0"
+                          placeholder="Corte..."
+                          size="sm"
+                          bgClass="bg-white"
+                          :class="hasSubmitted && !row.recipe_yield_id ? 'ring-2 ring-red-400/30 rounded-xl' : ''"
+                        />
+                      </div>
 
-                  <!-- Piezas Contenidas (5 cols en móvil, 2 cols en desktop) -->
-                  <div class="col-span-5 sm:col-span-2">
-                    <label class="block text-[10px] font-bold text-brand-primary uppercase tracking-widest mb-1 truncate">
-                      Piezas *
-                    </label>
-                    <div class="relative flex items-center">
-                      <input
-                        v-model="unitsContained"
-                        type="number"
-                        min="1"
-                        placeholder="1"
-                        :class="[
-                          'w-full pl-2.5 pr-6 py-2 bg-white rounded-xl border text-xs font-black text-center text-brand-secondary focus:outline-none transition-all shadow-2xs',
-                          hasSubmitted && (!unitsContained || Number(unitsContained) <= 0)
-                            ? 'border-red-400 ring-2 ring-red-400/20 bg-red-50/15'
-                            : 'border-brand-primary/20 focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/10'
-                        ]"
-                      />
-                      <span class="absolute right-2 text-[11px] font-black text-brand-primary/60 pointer-events-none select-none">
-                        u
-                      </span>
+                      <!-- Piezas Contenidas + Quitar -->
+                      <div class="col-span-5 sm:col-span-3 flex items-end gap-1.5">
+                        <div class="flex-1 min-w-0">
+                          <label class="block text-[10px] font-bold text-brand-primary uppercase tracking-widest mb-1 truncate">
+                            Piezas *
+                          </label>
+                          <div class="relative flex items-center">
+                            <input
+                              v-model="row.units_contained"
+                              type="number"
+                              min="1"
+                              placeholder="1"
+                              :class="[
+                                'w-full pl-2 pr-5 py-2 bg-white rounded-xl border text-xs font-black text-center text-brand-secondary focus:outline-none transition-all shadow-2xs',
+                                hasSubmitted && (!row.units_contained || Number(row.units_contained) <= 0)
+                                  ? 'border-red-400 ring-2 ring-red-400/20 bg-red-50/15'
+                                  : 'border-brand-primary/20 focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/10'
+                              ]"
+                            />
+                            <span class="absolute right-1.5 text-[10px] font-black text-brand-primary/60 pointer-events-none select-none">
+                              u
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          v-if="mappingRows.length > 1"
+                          type="button"
+                          aria-label="Quitar tanda"
+                          @click="removeMappingRow(idx)"
+                          class="w-8 h-9 rounded-xl border border-red-200 bg-red-50/60 text-red-600 hover:bg-red-100 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                        >
+                          <Icon name="lucide:trash-2" class="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div v-if="getYieldForRow(row)" class="flex items-center justify-between text-[11px] text-brand-primary/80 pt-1 border-t border-brand-primary/5">
+                      <span>{{ row.units_contained || 0 }} {{ getYieldForRow(row)?.size_name }} &times; S/ {{ (getYieldForRow(row)?.unit_cost || 0).toFixed(2) }}</span>
+                      <span class="font-bold text-brand-secondary">S/ {{ getRowDoughCost(row).toFixed(2) }}</span>
                     </div>
                   </div>
                 </div>
 
-                <!-- Resumen de Costo de Masa -->
-                <div v-if="activeYield" class="pt-2 border-t border-brand-primary/10 flex items-center justify-between text-xs">
+                <!-- Resumen Total de Tandas -->
+                <div class="pt-2 border-t border-brand-primary/10 flex items-center justify-between text-xs">
                   <div class="flex items-center gap-1.5 text-brand-primary/90 font-medium">
                     <Icon name="lucide:check-circle-2" class="w-3.5 h-3.5 text-brand-primary shrink-0" />
-                    <span>{{ unitsContained || 0 }} {{ activeYield.size_name }} &times; S/ {{ activeYield.unit_cost.toFixed(2) }}</span>
+                    <span>{{ mappingRows.length }} {{ mappingRows.length === 1 ? 'tanda vinculada' : 'tandas / bases vinculadas' }}</span>
                   </div>
                   <div class="font-bold text-brand-secondary">
-                    <span class="text-brand-primary/70 text-[11px] font-medium mr-1 hidden sm:inline">Subtotal Masa:</span>
+                    <span class="text-brand-primary/70 text-[11px] font-medium mr-1 hidden sm:inline">Subtotal Tandas:</span>
                     <span class="bg-brand-primary/10 px-2 py-0.5 rounded-lg text-brand-secondary font-black">
                       S/ {{ doughCost.toFixed(2) }}
                     </span>
@@ -573,7 +653,7 @@ async function handleSave() {
             <button
               type="button"
               @click="handleSave"
-              :disabled="isSubmitting || isLoading || !selectedYieldId"
+              :disabled="isSubmitting || isLoading || !hasValidMappings"
               class="h-9 px-4 sm:px-5 bg-brand-primary text-white text-xs font-bold rounded-xl hover:bg-[#3C4A1C] shadow-soft-sm active:scale-95 disabled:opacity-50 transition-all flex items-center gap-2 cursor-pointer"
             >
               <Icon v-if="isSubmitting" name="lucide:loader-2" class="w-3.5 h-3.5 animate-spin" />

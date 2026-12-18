@@ -15,7 +15,7 @@ relacionado:
 
 ## 1. Resumen Ejecutivo
 
-Se implementó el modelo **ERP Opción 2 (Inventario Flexible con Saldo Negativo y `+ Compra`)** en backend y frontend, junto con la carga completa y calibrada de **48 insumos**, **19 tandas maestras (`base_recipes`)**, **137 ítems de receta en cantidades enteras**, **25 rendimientos (`recipe_yields`)**, **46 enlaces producto-receta (`product_recipe_mappings`)** y **46 enlaces de empaque (`product_packaging_items`)** en el entorno `dulcefe-dev` (`vsqmstoiexuqndunorio`).
+Se implementó el modelo **ERP Opción 2 (Inventario Flexible con Saldo Negativo y `+ Compra`)** y la arquitectura **Multi-Tanda (Bases Compartidas + Combos)** en backend y frontend, junto con la carga completa y calibrada de **57 insumos**, **34 tandas maestras (`base_recipes`, incluyendo 4 bases compartidas)**, **204 ítems de receta en cantidades enteras**, **40 rendimientos (`recipe_yields`)**, **102 filas en `product_recipe_mappings` cubriendo 65 productos únicos (25 Multi-Tanda)** y **84 enlaces de empaque (`product_packaging_items`)** en el entorno `dulcefe-dev` (`vsqmstoiexuqndunorio`).
 
 ---
 
@@ -33,6 +33,14 @@ Se implementó el modelo **ERP Opción 2 (Inventario Flexible con Saldo Negativo
 - En `AdminMaterialsTab.vue` se añadió el botón `+ Compra` con modal de vista previa del nuevo saldo y alertas en rojo (`Pendiente de compra`) para insumos con `stock < 0`.
 - En `AdminDashboardTab.vue` los insumos en saldo negativo muestran etiqueta `Negativo` y el déficit por comprar.
 
+### 2.3 Arquitectura Multi-Tanda (Bases Compartidas y Combos)
+- Sin migración SQL adicional (`product_recipe_mappings` ya admite múltiples filas por `product_id`), se actualizó `BatchRecipeService` (`getProductBatchComposition`, `saveProductBatchMapping` y `getProductsProductionCapacity` con `mergeMaterialRequirements`) y `ProductBatchMappingModal.vue` (`+ Agregar base`) para permitir que un producto se componga de varias tandas/bases simultáneas.
+- En `dulcefe-dev` se consolidaron **4 bases compartidas** eliminando `41` filas duplicadas de ingredientes:
+  1. `Base: Masa Sablée Mini Tartaleta (5 cm)` (`id: 31`, `30 und`).
+  2. `Base: Crema Pastelera Universal` (`id: 32`, `30 und`).
+  3. `Base: Masa Hojaldre Madre` (`id: 33`, `150 und`: Harina `700 g`, Sal `9 g`, Margarina para hojaldre `600 g`).
+  4. `Base: Masa y Aderezo de Empanaditas` (`id: 34`, `35 und`).
+
 ---
 
 ## 3. Reglas Culinarias y de Costeo Registradas en `dulcefe-dev`
@@ -49,15 +57,29 @@ Todas las cantidades de ingredientes en `base_recipe_items` se registraron estri
    - **Canastitas de Aceituna:** + aceituna estimada (`200 g`).
    - **Mini Milhojitas:** + relleno intercambiable (manjar blanco, fudge o crema pastelera).
 5. **Empanaditas de Carne y Pollo (proteínas separadas):** Se registran como dos tandas maestras independientes compartiendo la misma masa y aderezo base, variando únicamente la proteína (`Carne molida 300 g` con costo calibrado `400 g = S/ 10.00` vs `Pollo en cubitos 300 g`). Sin presentación `x100` (pedidos de 100 se componen de 2 cajas `x50`).
-6. **Ajustes de catálogo aplicados en `dulcefe-dev`:**
+6. **Familia de Kekes (7 tandas maestras — 100% cubierta):**
+   - **Huevos calibrados (+1 huevo extra):** `Keke de Naranja`, `Keke de Vainilla` y `Keke de Chocolate` registrados con **`4 huevos`**.
+   - **Proporciones de azúcar en enteros:** `Keke Marmoleado` (`125 g` blanca + `125 g` rubia), `Keke de Vainilla` (`150 g` blanca + `50 g` rubia, 3/4 y 1/4), `Keke de Chocolate` (`110 g` blanca + `110 g` rubia), `Keke de Plátano` (`150 g` blanca + `150 g` rubia).
+   - **Keke de Zanahoria:** conversión de harina leudante a `250 g` harina + `15 g` polvo de hornear, `200 g` zanahoria, `5 g` bicarbonato y `5 g` canela.
+   - **Keke de Plátano (`id: 70` y `id: 71`, visibles):** separado en dos tandas (`Keke de Plátano Clásico` y `Keke de Plátano con Chispas` `+ 160 g` de chispas) para molde #24.
+   - **Empaque actual Kekes:** `1 und` `Bolsa Kraft Dulce Fe (Mediana)` + `1 und` `Base de cartón para keke` (`S/ 1.00`).
+7. **Familia Mini Tartaletas (4 sabores / 12 presentaciones — molde 5 cm = `30 und` por tanda):**
+   - **Masa sablée exclusiva para mini tartaletas:** `250 g` harina, `125 g` margarina, `150 g` azúcar en polvo, `5 ml` vainilla y `1 und` huevo (en cocina solo se usa la yema, pero almacén descuenta `1` huevo entero).
+   - **Crema Pastelera Universal integrada:** `500 ml` leche, `125 g` azúcar blanca, `3 und` huevo (3 yemas en cocina), `50 g` maicena, `10 ml` vainilla, `60 g` margarina y `5 g` canela en rama.
+   - **Coberturas calibradas:** Maracuyá (`150 g` + `10 g` maicena + `50 g` azúcar), Fresa (`150 g`), Durazno en conserva (`200 g`, lata `820 g = S/ 8.00`), Frutos Rojos (`100 g` fresa + `80 g` arándanos `250 g = S/ 10.00` + `50 g` azúcar + `15 g` maicena).
+   - **Empaque Mini Tartaletas:** `Caja de bocaditos` (`1` para `x12`/`x25`, `2` para `x50`) + `Pirotines de repostería` (`12`/`25`/`50`).
+8. **Ajustes de catálogo aplicados en `dulcefe-dev`:**
    - **Mini Milhojitas** movidas a `bocaditos-eventos` con presentaciones `x25`, `x50` y `x100` (sin `x12` y sin versión grande por el momento).
-   - **Orejitas de Hojaldre (Caja x100)** agregada al catálogo.
+   - **Orejitas de Hojaldre (Caja x100)**, **Keke de Plátano** (`id: 70`) y **Keke de Plátano con Chispas** (`id: 71`) agregados al catálogo.
+   - **Combo Bocaditos Surtidos (Pack x50)** (`id: 26`) ocultado temporalmente (`is_visible = false`) hasta definir lógica de combos surtidos.
    - **Domo Transparente Individual** eliminado de `raw_materials`.
-   - Precios calibrados: `Limón 25 und = S/ 4.00`, `Leche en polvo 250 g = S/ 4.00`, `Aceite vegetal 900 ml = S/ 7.00`, `Hot dog (Pack Suiza 600 g) 15 und = S/ 13.00`, `Carne molida 400 g = S/ 10.00`.
+   - Precios calibrados: `Limón 25 und = S/ 4.00`, `Leche en polvo 250 g = S/ 4.00`, `Aceite vegetal 900 ml = S/ 7.00`, `Hot dog (Pack Suiza 600 g) 15 und = S/ 13.00`, `Carne molida 400 g = S/ 10.00`, `Bicarbonato de sodio 100 g = S/ 5.90`, `Vinagre blanco 1000 ml = S/ 5.00`, `Naranja de jugo 5 und = S/ 3.00`, `Plátano maduro 1000 g = S/ 2.00`, `Durazno en conserva 820 g = S/ 8.00`, `Arándanos 250 g = S/ 10.00`.
 
 ---
 
 ## 4. Pendientes Explícitos (Próxima Iteración)
 
-- **3 familias de recetas pendientes de entrega por negocio (22 productos) + 1 combo mixto (`Combo Bocaditos Surtidos`):** Mini Tartaletas (sabores), Kekes y Vasos Cuchareables 12 oz.
-- **Replicación a Producción (`rklxfrwzuwjvnfcdhmei`):** Se ejecutará únicamente después de validar el funcionamiento completo en `dulcefe-dev` y completar las recetas pendientes.
+- **Vasos Cuchareables 12 oz (5 productos):** Red Velvet, Chocolate Húmedo, Mokka, Tres Leches y Selva Negra (cuando se entreguen las recetas de sus tortas base y rendimiento en vasos).
+- **Combos surtidos:** definir regla de combinaciones para `Combo Bocaditos Surtidos (Pack x50)` (actualmente oculto).
+- **Fotos y precios finales:** subir foto y confirmar precio definitivo de `Keke de Plátano` (`id: 70`) y `Keke de Plátano con Chispas` (`id: 71`).
+- **Calibración fina de rendimientos (`recipe_yields`)** y **replicación a Producción (`rklxfrwzuwjvnfcdhmei`)** una vez validado todo en `dulcefe-dev`.

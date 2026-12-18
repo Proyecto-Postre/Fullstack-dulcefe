@@ -71,20 +71,24 @@ export interface ProductPackagingItemInput {
   quantity_used: number
 }
 
+export interface ProductBatchMappingItem {
+  id: number
+  recipe_yield_id: number
+  size_name: string
+  yield_units: number
+  units_contained: number
+  unit_piece_cost: number
+  base_recipe_id: number
+  base_recipe_name: string
+  portion_fraction: number // units_contained / yield_units
+  dough_cost: number // units_contained * unit_piece_cost
+}
+
 export interface ProductBatchComposition {
   product_id: number
-  mapping: {
-    id: number
-    recipe_yield_id: number
-    size_name: string
-    yield_units: number
-    units_contained: number
-    unit_piece_cost: number
-    base_recipe_id: number
-    base_recipe_name: string
-    portion_fraction: number // units_contained / yield_units
-    dough_cost: number // units_contained * unit_piece_cost
-  } | null
+  mapping: ProductBatchMappingItem | null
+  mappings: ProductBatchMappingItem[]
+  dough_total_cost: number
   packaging_items: Array<{
     id: number
     raw_material_id: number
