@@ -5,58 +5,67 @@ ruta: /api/admin/product-recipes/:productId/composition
 autenticacion: true
 rol_requerido: ADMIN
 modulo: tandas-maestras
-fase: 7
+fase: 8
 ---
 
-# ⚡ `GET` /api/admin/product-recipes/:productId/composition
+# `GET` /api/admin/product-recipes/:productId/composition
 
-## 🎯 Propósito
-Devuelve la composición estructural completa de un producto del catálogo para alimentar el modal de configuración de tandas y empaques ([ProductBatchMappingModal.vue](file:///d:/Antigravity%20Proyects/ProyectoPostre/fullstack_dulcefe/app/components/admin/ProductBatchMappingModal.vue)). Incluye las tandas maestras vinculadas con sus rendimientos asignados y los materiales de empaque asociados.
+## Propósito
+Devuelve la composición Multi-Tanda completa de un producto comercial para alimentar el modal de configuración de tandas y empaques ([ProductBatchMappingModal.vue](file:///d:/Antigravity%20Proyects/ProyectoPostre/fullstack_dulcefe/app/components/admin/ProductBatchMappingModal.vue)). Incluye el arreglo `mappings[]` con todas las tandas/bases vinculadas, `dough_total_cost`, `packaging_items[]` y `total_product_cost` (manteniendo `mapping` apuntando a `mappings[0] ?? null` por compatibilidad retroactiva).
 
-## 🔐 Requisitos de Seguridad
-* **Auth:** 🔒 `requireAdmin(event)`
+## Requisitos de Seguridad
+* **Auth:** `requireAdmin(event)`
+* **Servicio:** `BatchRecipeService.getProductBatchComposition`
 
 ---
 
-## 📤 Response
+## Response
 
-### ✅ `200 OK`
+### `200 OK`
 ```json
 {
   "success": true,
   "data": {
-    "product_id": 3,
-    "product_name": "Caja Alfajores Clásicos x12",
+    "product_id": 56,
+    "mapping": {
+      "id": 101,
+      "recipe_yield_id": 37,
+      "size_name": "Mini 5cm",
+      "yield_units": 30,
+      "units_contained": 12,
+      "unit_piece_cost": 0.15,
+      "base_recipe_id": 31,
+      "base_recipe_name": "Base: Masa Sablée Mini Tartaleta (5 cm)",
+      "portion_fraction": 0.4,
+      "dough_cost": 1.8
+    },
     "mappings": [
       {
-        "id": 1,
-        "recipe_yield_id": 1,
-        "portions_consumed": 1.0,
-        "yield": {
-          "id": 1,
-          "output_unit_type": "docena_bocaditos",
-          "expected_units_yield": 10,
-          "unit_label": "10 docenas",
-          "base_recipe": {
-            "id": 1,
-            "name": "Tanda Masa Alfajores Clásicos"
-          }
-        }
+        "id": 101,
+        "recipe_yield_id": 37,
+        "size_name": "Mini 5cm",
+        "yield_units": 30,
+        "units_contained": 12,
+        "unit_piece_cost": 0.15,
+        "base_recipe_id": 31,
+        "base_recipe_name": "Base: Masa Sablée Mini Tartaleta (5 cm)",
+        "portion_fraction": 0.4,
+        "dough_cost": 1.8
       }
     ],
-    "packaging": [
+    "dough_total_cost": 4.79,
+    "packaging_items": [
       {
-        "id": 5,
-        "raw_material_id": 45,
-        "quantity": 1.0,
-        "raw_material": {
-          "id": 45,
-          "name": "Caja Kraft Mediana Dulce Fe",
-          "cost_per_unit": 1.20,
-          "type": "packaging"
-        }
+        "id": 201,
+        "raw_material_id": 42,
+        "material_name": "Caja de bocaditos",
+        "unit": "und",
+        "quantity_used": 1,
+        "unit_cost": 0.52,
+        "total_cost": 0.52
       }
-    ]
+    ],
+    "total_product_cost": 5.79
   }
 }
 ```

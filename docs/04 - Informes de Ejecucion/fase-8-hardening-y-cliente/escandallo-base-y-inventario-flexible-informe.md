@@ -15,7 +15,7 @@ relacionado:
 
 ## 1. Resumen Ejecutivo
 
-Se implementó el modelo **ERP Opción 2 (Inventario Flexible con Saldo Negativo y `+ Compra`)** en backend y frontend, junto con la carga completa y calibrada de **57 insumos**, **30 tandas maestras (`base_recipes`)**, **245 ítems de receta en cantidades enteras**, **36 rendimientos (`recipe_yields`)**, **65 enlaces producto-receta (`product_recipe_mappings`)** y **84 enlaces de empaque (`product_packaging_items`)** en el entorno `dulcefe-dev` (`vsqmstoiexuqndunorio`).
+Se implementó el modelo **ERP Opción 2 (Inventario Flexible con Saldo Negativo y `+ Compra`)** y la arquitectura **Multi-Tanda (Bases Compartidas + Combos)** en backend y frontend, junto con la carga completa y calibrada de **57 insumos**, **34 tandas maestras (`base_recipes`, incluyendo 4 bases compartidas)**, **204 ítems de receta en cantidades enteras**, **40 rendimientos (`recipe_yields`)**, **102 filas en `product_recipe_mappings` cubriendo 65 productos únicos (25 Multi-Tanda)** y **84 enlaces de empaque (`product_packaging_items`)** en el entorno `dulcefe-dev` (`vsqmstoiexuqndunorio`).
 
 ---
 
@@ -32,6 +32,14 @@ Se implementó el modelo **ERP Opción 2 (Inventario Flexible con Saldo Negativo
 - En lugar de sobrescribir el stock manualmente, suma la cantidad comprada sobre el saldo actual (`-500 g + 1000 g = +500 g`), permite actualizar `purchase_price` y `purchase_quantity` si varió el empaque/precio y registra la operación en `inventory_movements` (`type: 'manual_adjustment'`) y `audit_events` (`action: 'stock.adjust'`).
 - En `AdminMaterialsTab.vue` se añadió el botón `+ Compra` con modal de vista previa del nuevo saldo y alertas en rojo (`Pendiente de compra`) para insumos con `stock < 0`.
 - En `AdminDashboardTab.vue` los insumos en saldo negativo muestran etiqueta `Negativo` y el déficit por comprar.
+
+### 2.3 Arquitectura Multi-Tanda (Bases Compartidas y Combos)
+- Sin migración SQL adicional (`product_recipe_mappings` ya admite múltiples filas por `product_id`), se actualizó `BatchRecipeService` (`getProductBatchComposition`, `saveProductBatchMapping` y `getProductsProductionCapacity` con `mergeMaterialRequirements`) y `ProductBatchMappingModal.vue` (`+ Agregar base`) para permitir que un producto se componga de varias tandas/bases simultáneas.
+- En `dulcefe-dev` se consolidaron **4 bases compartidas** eliminando `41` filas duplicadas de ingredientes:
+  1. `Base: Masa Sablée Mini Tartaleta (5 cm)` (`id: 31`, `30 und`).
+  2. `Base: Crema Pastelera Universal` (`id: 32`, `30 und`).
+  3. `Base: Masa Hojaldre Madre` (`id: 33`, `150 und`: Harina `700 g`, Sal `9 g`, Margarina para hojaldre `600 g`).
+  4. `Base: Masa y Aderezo de Empanaditas` (`id: 34`, `35 und`).
 
 ---
 
