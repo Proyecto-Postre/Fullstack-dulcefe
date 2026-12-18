@@ -158,7 +158,7 @@ flowchart TD
   * [[modulo-auditoria-kardex-informe-ejecucion]] — Módulo Administrativo de Auditoría, Kárdex de Insumos, Bitácora de Eventos y Exportación Excel (303 Tests Passing).
   * [[mejora-vistas-menu-y-variantes-presentacion-informe]] — Rediseño de Vistas de Menú, Agrupación de Variantes de Presentación (Migración #20) y Catálogo Fotográfico en Storage (306 Tests Passing).
   * [[modelo-a-pedido-capacidad-insumos-y-blindaje-checkout-informe]] — Modelo 100% a Pedido (Migraciones #22 y #23), Motor de Capacidad por Insumos, Acordeón/Modal Admin, CustomSelect con Teleport y Blindaje de Checkout/Carrito (320 Tests Passing).
-  * [[escandallo-base-y-inventario-flexible-informe]] — Escandallo Base en `dulcefe-dev` (19 tandas maestras en enteros, 48 insumos calibrados) e Inventario Flexible ERP Opción 2 (stock negativo + `+ Compra`).
+  * [[escandallo-base-y-inventario-flexible-informe]] — Escandallo Base en `dulcefe-dev` (30 tandas maestras en enteros, 57 insumos calibrados, 65 productos enlazados) e Inventario Flexible ERP Opción 2 (stock negativo + `+ Compra`).
 
 ### 📁 05 - Operaciones & Resiliencia
 * [[playbook-operaciones]] — Variables por entorno, rotación de claves, runbook de restore V44, Vercel Git-Ops y telemetría de alertas.
