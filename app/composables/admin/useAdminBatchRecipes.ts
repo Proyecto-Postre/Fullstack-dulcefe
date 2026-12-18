@@ -215,11 +215,12 @@ export function useAdminBatchRecipes() {
   }
 
   /**
-   * Asigna la porción de tanda y los empaques directos a un producto comercial.
+   * Asigna una o varias porciones de tanda (Multi-Tanda) y los empaques directos a un producto comercial.
    */
   async function saveProductComposition(dto: {
     product_id: number
     mapping?: { recipe_yield_id: number; units_contained: number } | null
+    mappings?: Array<{ recipe_yield_id: number; units_contained: number }>
     packaging_items?: Array<{ raw_material_id: number; quantity_used: number }>
   }): Promise<ProductBatchComposition | null> {
     isLoading.value = true
