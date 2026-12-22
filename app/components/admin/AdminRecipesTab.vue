@@ -4,7 +4,7 @@ import { toast } from 'vue-sonner'
 import type { ProductRow } from '~/types/catalog'
 import type { RawMaterialRow } from '~/types/inventory'
 import type { BaseRecipeDetail, ProductBatchComposition } from '~/types/batch-recipe'
-import { useAdminRecipes } from '~/composables/admin/useAdminRecipes'
+import { useAdminRecipes, calculateSuggestedPrice } from '~/composables/admin/useAdminRecipes'
 import { useAdminBatchRecipes } from '~/composables/admin/useAdminBatchRecipes'
 import ProductModal from './ProductModal.vue'
 import BatchRecipeModal from './BatchRecipeModal.vue'
@@ -22,8 +22,38 @@ const emit = defineEmits<{
   (e: 'refresh-catalog'): void
 }>()
 
-// Sub-pestaña activa: 'batches' (Tandas Maestras) o 'products' (Costeo de Productos)
-const activeSubTab = ref<'batches' | 'products'>('batches')
+// Sub-pestaña activa sincronizada con la URL: 'batches' (Tandas Maestras) o 'products' (Costeo de Productos)
+const route = useRoute()
+const router = useRouter()
+
+const initialSubTab: 'batches' | 'products' =
+  route.query.subtab === 'products' || Boolean(route.query.productId)
+    ? 'products'
+    : 'batches'
+
+const activeSubTab = ref<'batches' | 'products'>(initialSubTab)
+
+function syncRecipesQuery(subtab: 'batches' | 'products', productId?: number | null): void {
+  const nextQuery: Record<string, string | undefined> = {}
+  for (const [key, value] of Object.entries(route.query)) {
+    if (key === 'subtab' || key === 'productId') continue
+    if (typeof value === 'string') {
+      nextQuery[key] = value
+    }
+  }
+  nextQuery.subtab = subtab
+  if (subtab === 'products' && productId) {
+    nextQuery.productId = String(productId)
+  }
+
+  const currentSubtab = typeof route.query.subtab === 'string' ? route.query.subtab : undefined
+  const currentProductId = typeof route.query.productId === 'string' ? route.query.productId : undefined
+  if (currentSubtab === nextQuery.subtab && currentProductId === nextQuery.productId) {
+    return
+  }
+
+  router.replace({ query: nextQuery })
+}
 
 // Buscador de tandas
 const batchSearchQuery = ref('')
@@ -87,8 +117,6 @@ const {
   isPublishing,
   publishData,
   computedTotalCost,
-  profitMargin,
-  profitMarginPercent,
   fetchRecipe,
   addRecipeItem,
   deleteRecipeItem,
@@ -116,14 +144,45 @@ onMounted(async () => {
   await fetchBatchRecipes()
 })
 
+// Restaurar producto seleccionado desde ?productId=... cuando cargue el catálogo tras recargar
+watch(
+  () => props.catalog?.data,
+  (catalogList) => {
+    if (!catalogList?.length) return
+    const rawId = route.query.productId
+    if (!rawId) return
+    const targetId = Number(rawId)
+    if (!Number.isFinite(targetId) || props.modelValue?.id === targetId) return
+    const matched = catalogList.find((p) => p.id === targetId)
+    if (matched) {
+      activeProduct.value = matched
+    }
+  },
+  { immediate: true }
+)
+
+// Sincronizar sub-pestaña en la URL al cambiar entre Tandas y Costeo por Producto
+watch(activeSubTab, (nextSubTab) => {
+  syncRecipesQuery(nextSubTab, activeProduct.value?.id)
+})
+
 // Cargar composición de producto cuando cambia activeProduct
 watch(
   () => props.modelValue,
-  async (newVal) => {
+  async (newVal, oldVal) => {
     if (newVal?.id) {
       activeSubTab.value = 'products'
-      fetchRecipe()
+      syncRecipesQuery('products', newVal.id)
       publishData.value.price = Number(newVal.price) || 0
+
+      // Evitar recargar y borrar cambios locales cuando solo cambió el precio/CIF del mismo producto
+      if (newVal.id === oldVal?.id) return
+
+      laborRatePerMinute.value = Number(newVal.labor_rate_per_minute ?? 0.15)
+      laborMinutes.value = Number(newVal.labor_minutes ?? 0)
+      await fetchRecipe()
+      additionalCosts.value.utilities = Number(newVal.utilities_cost ?? 0)
+      additionalCosts.value.labor = Number((laborMinutes.value * laborRatePerMinute.value).toFixed(2))
 
       isLoadingComposition.value = true
       activeProductComposition.value = await fetchProductComposition(newVal.id)
@@ -131,6 +190,9 @@ watch(
     } else {
       resetRecipeState()
       activeProductComposition.value = null
+      if (oldVal?.id) {
+        syncRecipesQuery(activeSubTab.value, null)
+      }
     }
   },
   { immediate: true }
@@ -224,14 +286,38 @@ function handleExportToExcel(): void {
 }
 
 async function handlePublishProduct(isMobile = false): Promise<void> {
-  const ok = await publishProduct()
+  if (!hasCosting.value) {
+    toast.error('Costeo requerido', {
+      description: 'Asigna primero una tanda y empaques (o insumos) antes de fijar el precio en vitrina.'
+    })
+    return
+  }
+  if (liveSalePrice.value <= 0) {
+    toast.error('Precio inválido', { description: 'Ingresa un precio de venta mayor a S/ 0.00.' })
+    return
+  }
+  const cifToSave = {
+    utilities_cost: Math.max(0, Number(Number(additionalCosts.value.utilities || 0).toFixed(2))),
+    labor_minutes: Math.max(0, Math.round(Number(laborMinutes.value || 0))),
+    labor_rate_per_minute: Math.max(0, Number(Number(laborRatePerMinute.value || 0.15).toFixed(4)))
+  }
+
+  const ok = await publishProduct(cifToSave)
   if (ok) {
-    activeProduct.value = null
+    if (activeProduct.value) {
+      activeProduct.value = {
+        ...activeProduct.value,
+        price: Number(publishData.value.price),
+        ...cifToSave
+      }
+    }
     if (isMobile) {
       isMobilePublishSheetOpen.value = false
     }
     emit('refresh-catalog')
-    toast.success('¡Producto actualizado y publicado en vitrina!')
+    toast.success('Precio y CIF guardados en vitrina', {
+      description: `Precio S/ ${Number(publishData.value.price).toFixed(2)} · Servicios S/ ${cifToSave.utilities_cost.toFixed(2)} · Mano de obra ${cifToSave.labor_minutes} min`
+    })
   } else if (recipeErrorMessage.value) {
     toast.error('Error al publicar', { description: recipeErrorMessage.value })
   }
@@ -255,6 +341,123 @@ async function handleDeductionCompleted() {
 
 // Vista segmentada en móvil para Escandallo Tradicional (Cálculo vs Insumos)
 const mobileRecipeView = ref<'kpi' | 'items'>('kpi')
+const showDirectItemForm = ref(false)
+
+// Calculadora de Mano de Obra en tiempo real por minutos (por defecto S/ 0.15/min = S/ 9.00/h)
+const laborMinutes = ref<number>(0)
+const laborRatePerMinute = ref<number>(0.15)
+
+watch(
+  [laborMinutes, laborRatePerMinute],
+  ([mins, rate]) => {
+    const safeMins = Math.max(0, Number(mins) || 0)
+    const safeRate = Math.max(0, Number(rate) || 0)
+    additionalCosts.value.labor = Number((safeMins * safeRate).toFixed(2))
+  },
+  { immediate: true }
+)
+
+const formattedLaborHelper = computed(() => {
+  const mins = Math.max(0, Number(laborMinutes.value) || 0)
+  const cost = Number(additionalCosts.value.labor || 0).toFixed(2)
+  if (mins >= 60) {
+    const h = Math.floor(mins / 60)
+    const m = Math.round(mins % 60)
+    return `${h}h${m > 0 ? ` ${m}m` : ''} = S/ ${cost}`
+  }
+  return `= S/ ${cost}`
+})
+
+// Composición Multi-Tanda e Insumos Porcionados del producto activo
+const batchMappings = computed(() => {
+  if (!activeProductComposition.value) return []
+  if (activeProductComposition.value.mappings?.length) {
+    return activeProductComposition.value.mappings
+  }
+  return activeProductComposition.value.mapping ? [activeProductComposition.value.mapping] : []
+})
+
+const hasBatchComposition = computed(() => batchMappings.value.length > 0)
+const hasCosting = computed(() => hasBatchComposition.value || (recipeItems.value?.length || 0) > 0)
+
+const proratedIngredients = computed(() => activeProductComposition.value?.prorated_ingredients || [])
+const packagingItems = computed(() => activeProductComposition.value?.packaging_items || [])
+
+const effectiveTotalCost = computed(() => {
+  if (hasBatchComposition.value && activeProductComposition.value) {
+    const simulatedCif = (Number(additionalCosts.value.utilities) || 0) + (Number(additionalCosts.value.labor) || 0)
+    const directExtrasCost = (recipeItems.value || []).reduce(
+      (sum, item) => sum + Number(item.item_cost ?? item.item_total_cost ?? 0),
+      0
+    )
+    return Number((activeProductComposition.value.total_product_cost + directExtrasCost + simulatedCif).toFixed(2))
+  }
+  return computedTotalCost.value
+})
+
+const liveSalePrice = computed(() => Number(publishData.value.price) || 0)
+
+const effectiveProfitMargin = computed(() => {
+  return Number((liveSalePrice.value - effectiveTotalCost.value).toFixed(2))
+})
+
+const effectiveProfitMarginPercent = computed(() => {
+  if (liveSalePrice.value <= 0) return 0
+  return Number(((effectiveProfitMargin.value / liveSalePrice.value) * 100).toFixed(1))
+})
+
+const isSellingAtLoss = computed(() => {
+  return hasCosting.value && liveSalePrice.value > 0 && liveSalePrice.value <= effectiveTotalCost.value
+})
+
+const hasUnsavedPriceChange = computed(() => {
+  if (!activeProduct.value) return false
+  const priceChanged = Number(liveSalePrice.value.toFixed(2)) !== Number((Number(activeProduct.value.price) || 0).toFixed(2))
+  const utilitiesChanged =
+    Number(Number(additionalCosts.value.utilities || 0).toFixed(2)) !==
+    Number((Number(activeProduct.value.utilities_cost) || 0).toFixed(2))
+  const minsChanged = Math.round(Number(laborMinutes.value || 0)) !== Math.round(Number(activeProduct.value.labor_minutes) || 0)
+  const rateChanged =
+    Number(Number(laborRatePerMinute.value || 0.15).toFixed(4)) !==
+    Number((Number(activeProduct.value.labor_rate_per_minute ?? 0.15)).toFixed(4))
+  return priceChanged || utilitiesChanged || minsChanged || rateChanged
+})
+
+const hasSimulatedCif = computed(() => {
+  return (Number(additionalCosts.value.utilities) || 0) > 0 || (Number(additionalCosts.value.labor) || 0) > 0
+})
+
+const suggestedPriceOptions = computed(() => {
+  if (effectiveTotalCost.value <= 0) return []
+  // Si ya incluye mano de obra / servicios (costo completo), sugerir utilidad neta realista del negocio (25%-50%).
+  // Si es solo costo directo (insumos + empaque), sugerir margen bruto de pastelería (x2 a x5).
+  const presets = hasSimulatedCif.value
+    ? [
+        { percent: 20, multLabel: 'neto', isTarget: false },
+        { percent: 25, multLabel: 'neto', isTarget: false },
+        { percent: 30, multLabel: 'neto', isTarget: true },
+        { percent: 35, multLabel: 'neto', isTarget: false }
+      ]
+    : [
+        { percent: 50, multLabel: 'x2', isTarget: false },
+        { percent: 67, multLabel: 'x3', isTarget: true },
+        { percent: 75, multLabel: 'x4', isTarget: false },
+        { percent: 80, multLabel: 'x5', isTarget: false }
+      ]
+  return presets.map((preset) => ({
+    ...preset,
+    price: calculateSuggestedPrice(effectiveTotalCost.value, preset.percent)
+  }))
+})
+
+function applySuggestedPrice(price: number): void {
+  publishData.value.price = Number(price.toFixed(2))
+}
+
+function formatProratedQty(qty: number): string {
+  const rounded = Number(Number(qty || 0).toFixed(2))
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/\.?0+$/, '')
+}
 
 // Paginación dinámica de Insumos Directos de la Receta
 const recipeItemsPerPage = ref(4)
@@ -283,9 +486,14 @@ function prevRecipePage() {
   }
 }
 
-watch(activeProduct, () => {
-  currentRecipePage.value = 1
-})
+watch(
+  () => activeProduct.value?.id,
+  (nextId, prevId) => {
+    if (nextId === prevId) return
+    currentRecipePage.value = 1
+    showDirectItemForm.value = false
+  }
+)
 
 watch(recipeItems, () => {
   if (currentRecipePage.value > totalRecipePages.value) {
@@ -796,90 +1004,22 @@ function prevBatchesPage() {
           </button>
         </div>
 
-        <!-- Controles de Vitrina Comercial en Desktop -->
-        <div v-if="activeProduct" class="hidden lg:flex items-center gap-3 shrink-0 pl-3 border-l border-brand-primary/15">
+        <!-- Estado de Vitrina Comercial -->
+        <div v-if="activeProduct" class="flex items-center justify-between lg:justify-end gap-2.5 shrink-0 lg:pl-3 lg:border-l border-brand-primary/15 pt-2 lg:pt-0 border-t lg:border-t-0">
           <span 
             v-if="Number(activeProduct?.price || 0) > 0" 
-            class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-brand-primary/10 text-brand-primary border border-brand-primary/20 flex items-center gap-1"
+            class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-brand-primary/10 text-brand-primary border border-brand-primary/20 flex items-center gap-1.5"
           >
             <span class="w-1.5 h-1.5 rounded-full bg-brand-primary"></span>
-            Vitrina Activa
+            Vitrina Activa · S/ {{ Number(activeProduct.price).toFixed(2) }}
           </span>
           <span 
             v-else 
-            class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1"
+            class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1.5"
           >
             <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-            Borrador
+            Sin precio en vitrina
           </span>
-
-          <div class="flex items-center gap-1.5">
-            <label class="text-[10px] font-bold uppercase tracking-wider text-brand-primary/80">Precio S/</label>
-            <div class="relative w-24">
-              <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-brand-primary/50 font-bold text-xs">S/</span>
-              <input 
-                v-model="publishData.price"
-                type="number" 
-                step="0.01"
-                required
-                class="w-full pl-6 pr-2 py-1.5 bg-brand-cream/60 rounded-lg border border-brand-primary/20 text-xs font-bold text-brand-secondary focus:outline-none focus:border-brand-primary"
-              />
-            </div>
-          </div>
-
-          <button 
-            @click="handlePublishProduct(false)" 
-            :disabled="isPublishing" 
-            class="bg-brand-primary text-white font-bold px-3.5 py-1.5 rounded-lg hover:bg-[#3C4A1C] transition-colors shadow-soft-sm disabled:opacity-50 flex items-center gap-1.5 text-xs cursor-pointer active:scale-95"
-          >
-            <Icon v-if="isPublishing" name="lucide:loader-2" class="w-3.5 h-3.5 animate-spin" />
-            <Icon v-else name="lucide:store" class="w-3.5 h-3.5" />
-            <span>{{ isPublishing ? 'Guardando...' : 'Publicar' }}</span>
-          </button>
-        </div>
-
-        <!-- Controles de Vitrina Comercial en Mobile/Tablet (< lg) -->
-        <div v-if="activeProduct" class="flex lg:hidden flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-brand-primary/10">
-          <div class="flex items-center gap-2">
-            <span 
-              v-if="Number(activeProduct?.price || 0) > 0" 
-              class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-primary/10 text-brand-primary border border-brand-primary/20 flex items-center gap-1"
-            >
-              <span class="w-1.5 h-1.5 rounded-full bg-brand-primary"></span>
-              Vitrina Activa
-            </span>
-            <span 
-              v-else 
-              class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1"
-            >
-              <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-              Borrador
-            </span>
-          </div>
-
-          <div class="flex items-center gap-2">
-            <div class="flex items-center gap-1">
-              <label class="text-[10px] font-bold uppercase text-brand-primary/80">S/</label>
-              <input 
-                v-model="publishData.price"
-                type="number" 
-                step="0.01"
-                required
-                class="w-20 px-2 py-1.5 bg-brand-cream/60 rounded-lg border border-brand-primary/20 text-xs font-bold text-brand-secondary focus:outline-none focus:border-brand-primary"
-                placeholder="Precio"
-              />
-            </div>
-
-            <button 
-              @click="handlePublishProduct(false)" 
-              :disabled="isPublishing" 
-              class="bg-brand-primary text-white font-bold px-3 py-1.5 rounded-lg hover:bg-[#3C4A1C] transition-colors shadow-soft-sm disabled:opacity-50 flex items-center gap-1 text-xs cursor-pointer active:scale-95"
-            >
-              <Icon v-if="isPublishing" name="lucide:loader-2" class="w-3.5 h-3.5 animate-spin" />
-              <Icon v-else name="lucide:store" class="w-3.5 h-3.5" />
-              <span>Publicar</span>
-            </button>
-          </div>
         </div>
       </header>
 
@@ -912,10 +1052,13 @@ function prevBatchesPage() {
                 <h4 class="font-playfair font-bold text-sm sm:text-base text-brand-secondary">
                   Composición de Tanda y Empaques Directos
                 </h4>
-                <p v-if="activeProductComposition?.mapping" class="text-xs text-brand-primary font-medium">
-                  Usa {{ activeProductComposition.mapping.units_contained }} piezas de 
-                  <strong>{{ activeProductComposition.mapping.base_recipe_name }} ({{ activeProductComposition.mapping.size_name }})</strong>
-                  + {{ activeProductComposition.packaging_items.length }} empaques
+                <p v-if="hasBatchComposition" class="text-xs text-brand-primary font-medium">
+                  Usa
+                  <span v-for="(m, idx) in batchMappings" :key="m.id">
+                    <span v-if="idx > 0"> + </span>
+                    {{ m.units_contained }} piezas de <strong>{{ m.base_recipe_name }} ({{ m.size_name }} · rinde {{ m.yield_units }} u)</strong>
+                  </span>
+                  <span v-if="packagingItems.length > 0"> + {{ packagingItems.length }} {{ packagingItems.length === 1 ? 'empaque' : 'empaques' }}</span>
                 </p>
                 <p v-else class="text-xs text-brand-primary/70">
                   ¿Este postre se prepara a partir de una masa base o tanda? Configura su porción y empaques en 1 clic.
@@ -929,22 +1072,37 @@ function prevBatchesPage() {
               class="px-3.5 py-2 bg-brand-primary/10 hover:bg-brand-primary hover:text-white text-brand-primary rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all self-start sm:self-auto cursor-pointer"
             >
               <Icon name="lucide:settings-2" class="w-4 h-4" />
-              <span>{{ activeProductComposition?.mapping ? 'Modificar Tanda y Empaques' : 'Asignar Tanda y Empaques' }}</span>
+              <span>{{ hasBatchComposition ? 'Modificar Tanda y Empaques' : 'Asignar Tanda y Empaques' }}</span>
             </button>
           </div>
 
           <!-- Si ya tiene composición asignada, mostrar resumen visual -->
-          <div v-if="activeProductComposition?.mapping" class="mt-4 pt-3 border-t border-brand-primary/10 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div v-if="hasBatchComposition && activeProductComposition" class="mt-4 pt-3 border-t border-brand-primary/10 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div class="p-2.5 bg-brand-cream/30 rounded-xl">
-              <span class="text-[9px] font-bold text-brand-primary uppercase block">Costo Masa</span>
-              <span class="text-sm font-bold text-brand-secondary">
-                S/ {{ activeProductComposition.mapping.dough_cost.toFixed(2) }}
-              </span>
+              <span class="text-[9px] font-bold text-brand-primary uppercase block">Costo Tandas</span>
+              <div class="flex items-baseline justify-between gap-2 flex-wrap">
+                <span class="text-sm font-bold text-brand-secondary">
+                  S/ {{ activeProductComposition.dough_total_cost.toFixed(2) }}
+                </span>
+                <span
+                  v-if="batchMappings.length === 1 && batchMappings[0]"
+                  class="text-[10px] font-bold text-brand-primary bg-brand-primary/10 px-1.5 py-0.5 rounded-md"
+                >
+                  Rinde {{ batchMappings[0].yield_units }} u ({{ formatProratedQty(batchMappings[0].portion_fraction) }}x)
+                </span>
+                <span
+                  v-else-if="batchMappings.length > 1"
+                  class="text-[10px] font-bold text-brand-primary bg-brand-primary/10 px-1.5 py-0.5 rounded-md truncate max-w-full"
+                  :title="batchMappings.map((m) => `${m.base_recipe_name}: ${m.yield_units} u`).join(' | ')"
+                >
+                  {{ batchMappings.map((m) => `${m.yield_units}u`).join(' · ') }}
+                </span>
+              </div>
             </div>
             <div class="p-2.5 bg-brand-cream/30 rounded-xl">
               <span class="text-[9px] font-bold text-brand-primary uppercase block">Costo Empaques</span>
               <span class="text-sm font-bold text-brand-secondary">
-                S/ {{ activeProductComposition.packaging_items.reduce((s, p) => s + p.total_cost, 0).toFixed(2) }}
+                S/ {{ packagingItems.reduce((s, p) => s + p.total_cost, 0).toFixed(2) }}
               </span>
             </div>
             <div class="p-2.5 bg-brand-cream/30 rounded-xl">
@@ -956,7 +1114,7 @@ function prevBatchesPage() {
             <div class="p-2.5 bg-brand-cream/30 rounded-xl">
               <span class="text-[9px] font-bold text-brand-primary uppercase block">Margen Comercial</span>
               <span class="text-sm font-black text-brand-secondary">
-                S/ {{ (Number(activeProduct?.price || 0) - activeProductComposition.total_product_cost).toFixed(2) }}
+                S/ {{ (liveSalePrice - activeProductComposition.total_product_cost).toFixed(2) }}
               </span>
             </div>
           </div>
@@ -988,7 +1146,7 @@ function prevBatchesPage() {
             ]"
           >
             <Icon name="lucide:list" class="w-3.5 h-3.5" />
-            <span>Insumos ({{ recipeItems.length }})</span>
+            <span>Insumos ({{ proratedIngredients.length + packagingItems.length + recipeItems.length }})</span>
           </button>
         </div>
 
@@ -1006,12 +1164,12 @@ function prevBatchesPage() {
                 <div class="grid grid-cols-2 gap-3 pb-3 border-b border-white/15">
                   <div>
                     <span class="text-[10px] font-bold uppercase tracking-widest text-[#F4F1E1]/70 block mb-0.5">
-                      Costo Tradicional
+                      {{ hasBatchComposition ? 'Costo Real Producción' : 'Costo Tradicional' }}
                     </span>
                     <div class="flex items-baseline gap-1">
                       <span class="text-lg font-bold text-[#F4F1E1]/80">S/</span>
                       <span class="text-3xl sm:text-4xl font-black font-inter tracking-tight">
-                        {{ computedTotalCost.toFixed(2) }}
+                        {{ effectiveTotalCost.toFixed(2) }}
                       </span>
                     </div>
                   </div>
@@ -1019,25 +1177,37 @@ function prevBatchesPage() {
                     <span class="text-[10px] font-bold uppercase tracking-widest text-[#F4F1E1]/70 block mb-0.5">
                       Margen Neto
                     </span>
-                    <span :class="profitMargin > 0 ? 'text-[#a3e635] font-black text-xl' : 'text-red-300 font-black text-xl'">
-                      S/ {{ profitMargin.toFixed(2) }}
+                    <span :class="effectiveProfitMargin > 0 ? 'text-[#a3e635] font-black text-xl' : 'text-red-300 font-black text-xl'">
+                      S/ {{ effectiveProfitMargin.toFixed(2) }}
                     </span>
-                    <span v-if="profitMarginPercent > 0" class="block text-[10px] text-[#a3e635] font-black">
-                      {{ profitMarginPercent.toFixed(1) }}%
+                    <span v-if="effectiveProfitMarginPercent > 0" class="block text-[10px] text-[#a3e635] font-black">
+                      {{ effectiveProfitMarginPercent.toFixed(1) }}%
                     </span>
                   </div>
                 </div>
 
-                <!-- CIF tradicional -->
+                <!-- CIF (Simulador en Multi-Tanda sin Empaques duplicados) -->
                 <div class="mt-3">
-                  <div class="flex items-center justify-between mb-2">
+                  <div class="flex items-center justify-between gap-2 mb-2">
                     <span class="text-[10px] font-bold uppercase tracking-widest text-white/80">
-                      Costos Indirectos (CIF)
+                      {{ hasBatchComposition ? 'Costos Indirectos (CIF) del Producto' : 'Costos Indirectos (CIF)' }}
                     </span>
+                    <label class="flex items-center gap-1 text-[10px] font-semibold text-white/75">
+                      <span>S/</span>
+                      <input
+                        v-model.number="laborRatePerMinute"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        aria-label="Tarifa por minuto"
+                        class="w-12 px-1 py-0.5 bg-white/10 rounded text-[10px] font-bold text-white text-center focus:outline-none focus:bg-white/20"
+                      />
+                      <span>/min</span>
+                    </label>
                   </div>
-                  <div class="grid grid-cols-3 gap-2">
-                    <div>
-                      <label class="block text-[9px] font-bold text-white/70 uppercase tracking-wider mb-1">Empaques</label>
+                  <div :class="hasBatchComposition ? 'grid grid-cols-2 gap-2.5' : 'grid grid-cols-3 gap-2'">
+                    <div v-if="!hasBatchComposition">
+                      <label class="block text-[9px] font-bold text-white/70 uppercase tracking-wider mb-1">Empaques (S/)</label>
                       <input 
                         v-model="additionalCosts.packaging" 
                         type="number" 
@@ -1047,7 +1217,7 @@ function prevBatchesPage() {
                       />
                     </div>
                     <div>
-                      <label class="block text-[9px] font-bold text-white/70 uppercase tracking-wider mb-1">Servicios</label>
+                      <label class="block text-[9px] font-bold text-white/70 uppercase tracking-wider mb-1">Servicios (S/)</label>
                       <input 
                         v-model="additionalCosts.utilities" 
                         type="number" 
@@ -1057,26 +1227,147 @@ function prevBatchesPage() {
                       />
                     </div>
                     <div>
-                      <label class="block text-[9px] font-bold text-white/70 uppercase tracking-wider mb-1">Mano Obra</label>
+                      <label class="block text-[9px] font-bold text-white/70 uppercase tracking-wider mb-1">Mano Obra (min)</label>
                       <input 
-                        v-model="additionalCosts.labor" 
+                        v-model.number="laborMinutes" 
                         type="number" 
-                        step="0.1" 
+                        step="5" 
                         min="0"
+                        placeholder="0 min"
                         class="w-full pl-2 pr-1 py-1 bg-white/10 rounded-lg text-xs font-bold text-white focus:outline-none focus:bg-white/20"
                       />
+                      <span class="block text-[10px] font-bold text-[#a3e635] mt-1">
+                        {{ formattedLaborHelper }}
+                      </span>
                     </div>
                   </div>
                 </div>
               </div>
             </section>
 
-            <!-- Formulario agregar insumo directo -->
-            <section class="bg-surface p-4 sm:p-5 rounded-2xl border border-brand-primary/15 shadow-soft-sm">
-              <h4 class="text-xs font-bold uppercase tracking-wider text-brand-secondary mb-3 flex items-center gap-1.5">
-                <Icon name="lucide:plus-circle" class="w-4 h-4 text-brand-primary" />
-                Agregar Insumo Directo
-              </h4>
+            <!-- Tarjeta dedicada: Fijación de Precio y Publicación en Vitrina -->
+            <section class="bg-surface p-4 sm:p-5 rounded-2xl border border-brand-primary/15 shadow-soft-sm space-y-3.5">
+              <div class="flex items-center justify-between gap-2">
+                <h4 class="text-xs font-bold uppercase tracking-wider text-brand-secondary flex items-center gap-1.5">
+                  <Icon name="lucide:tag" class="w-4 h-4 text-brand-primary" />
+                  <span>Precio de Venta y Vitrina</span>
+                </h4>
+                <span
+                  v-if="hasUnsavedPriceChange"
+                  class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200"
+                >
+                  Sin guardar
+                </span>
+              </div>
+
+              <!-- Candado de costeo obligatorio -->
+              <div
+                v-if="!hasCosting"
+                class="p-3 rounded-xl bg-amber-50 border border-amber-200/90 text-xs text-amber-900 flex items-start gap-2"
+              >
+                <Icon name="lucide:alert-triangle" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <p class="leading-snug">
+                  Asigna primero una <strong>tanda y empaques</strong> (o insumos) para conocer tu costo real antes de fijar el precio en vitrina.
+                </p>
+              </div>
+
+              <!-- Atajos de Precio Sugerido por Margen -->
+              <div v-if="hasCosting && suggestedPriceOptions.length > 0" class="space-y-1.5">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-brand-primary/75 block">
+                  {{ hasSimulatedCif ? 'Utilidad neta sobre costo completo (incl. mano de obra)' : 'Margen bruto sobre costo directo (sin mano de obra)' }}
+                </span>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  <button
+                    v-for="opt in suggestedPriceOptions"
+                    :key="opt.percent"
+                    type="button"
+                    @click="applySuggestedPrice(opt.price)"
+                    :class="[
+                      'px-2 py-1.5 rounded-xl border text-center transition-all cursor-pointer active:scale-95',
+                      opt.isTarget
+                        ? 'bg-brand-primary/10 border-brand-primary/30 text-brand-primary hover:bg-brand-primary hover:text-white'
+                        : 'bg-brand-cream/40 border-brand-primary/15 text-brand-secondary hover:bg-brand-cream'
+                    ]"
+                    :title="`Aplicar margen del ${opt.percent}% (costo ${opt.multLabel})`"
+                  >
+                    <span class="block text-[10px] font-bold opacity-80">{{ opt.percent }}% · {{ opt.multLabel }}</span>
+                    <span class="block text-xs font-black">S/ {{ opt.price.toFixed(2) }}</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Input principal de Precio en Vitrina -->
+              <div class="space-y-1.5">
+                <label class="block text-[10px] font-bold uppercase tracking-wider text-brand-primary/80">
+                  Precio en Vitrina (S/)
+                </label>
+                <div class="relative">
+                  <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-brand-primary/60 font-black text-sm">S/</span>
+                  <input
+                    v-model.number="publishData.price"
+                    type="number"
+                    step="0.50"
+                    min="0"
+                    :disabled="!hasCosting"
+                    placeholder="0.00"
+                    class="w-full pl-10 pr-4 py-2.5 bg-brand-cream/40 focus:bg-white rounded-xl border border-brand-primary/20 text-lg font-black text-brand-secondary focus:outline-none focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/10 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                </div>
+              </div>
+
+              <!-- Alerta de pérdida -->
+              <div
+                v-if="isSellingAtLoss"
+                class="p-2.5 rounded-xl bg-red-50 border border-red-200 text-[11px] font-semibold text-red-700 flex items-center gap-2"
+              >
+                <Icon name="lucide:alert-circle" class="w-4 h-4 shrink-0" />
+                <span>Este precio es menor o igual al costo de producción (S/ {{ effectiveTotalCost.toFixed(2) }}).</span>
+              </div>
+
+              <!-- Botón principal de guardado y publicación -->
+              <button
+                type="button"
+                @click="handlePublishProduct(false)"
+                :disabled="isPublishing || !hasCosting || liveSalePrice <= 0"
+                class="w-full py-2.5 px-4 bg-brand-primary text-white font-bold rounded-xl hover:bg-[#3C4A1C] transition-all shadow-soft-sm disabled:opacity-45 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-xs cursor-pointer active:scale-98"
+              >
+                <Icon v-if="isPublishing" name="lucide:loader-2" class="w-4 h-4 animate-spin" />
+                <Icon v-else name="lucide:store" class="w-4 h-4" />
+                <span>{{ isPublishing ? 'Guardando...' : 'Guardar Precio y CIF en Vitrina' }}</span>
+              </button>
+            </section>
+
+            <!-- Botón discreto para mostrar Insumo Directo solo si se requiere un extra fuera de tanda -->
+            <div v-if="hasBatchComposition && !showDirectItemForm" class="flex justify-end">
+              <button
+                type="button"
+                @click="showDirectItemForm = true"
+                class="text-[11px] font-semibold text-brand-primary/70 hover:text-brand-primary flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <Icon name="lucide:plus" class="w-3.5 h-3.5" />
+                <span>Agregar extra puntual fuera de tanda</span>
+              </button>
+            </div>
+
+            <!-- Formulario agregar insumo directo (visible por defecto solo si no usa tandas) -->
+            <section
+              v-if="!hasBatchComposition || showDirectItemForm"
+              class="bg-surface p-4 sm:p-5 rounded-2xl border border-brand-primary/15 shadow-soft-sm"
+            >
+              <div class="flex items-center justify-between mb-3">
+                <h4 class="text-xs font-bold uppercase tracking-wider text-brand-secondary flex items-center gap-1.5">
+                  <Icon name="lucide:plus-circle" class="w-4 h-4 text-brand-primary" />
+                  {{ hasBatchComposition ? 'Extra Puntual Fuera de Tanda' : 'Agregar Insumo Directo' }}
+                </h4>
+                <button
+                  v-if="hasBatchComposition"
+                  type="button"
+                  @click="showDirectItemForm = false"
+                  class="text-[11px] font-bold text-brand-primary/60 hover:text-brand-primary cursor-pointer"
+                >
+                  Ocultar
+                </button>
+              </div>
               <form @submit.prevent="handleAddRecipeItem(false)" class="space-y-3">
                 <div>
                   <CustomSelect
@@ -1110,17 +1401,22 @@ function prevBatchesPage() {
             </section>
           </div>
 
-          <!-- Columna Derecha: Tabla de Insumos Directos Registrados -->
+          <!-- Columna Derecha: Insumos Porcionados de Tanda, Empaques y Directos -->
           <div 
             :class="[
-              'lg:col-span-7 bg-surface p-4 sm:p-5 rounded-2xl border border-brand-primary/15 shadow-soft-sm space-y-3',
+              'lg:col-span-7 bg-surface p-4 sm:p-5 rounded-2xl border border-brand-primary/15 shadow-soft-sm space-y-4',
               mobileRecipeView === 'items' ? 'block' : 'hidden lg:block'
             ]"
           >
             <div class="flex items-center justify-between">
               <h4 class="text-xs font-bold uppercase tracking-wider text-brand-secondary flex items-center gap-1.5">
                 <Icon name="lucide:list" class="w-4 h-4 text-brand-primary" />
-                Insumos Directos Registrados ({{ recipeItems.length }})
+                <span v-if="hasBatchComposition">
+                  Insumos Porcionados por Tanda ({{ proratedIngredients.length }})
+                </span>
+                <span v-else>
+                  Insumos Directos Registrados ({{ recipeItems.length }})
+                </span>
               </h4>
               <button
                 type="button"
@@ -1132,62 +1428,134 @@ function prevBatchesPage() {
               </button>
             </div>
 
-            <div v-if="recipeItems.length === 0" class="py-8 text-center text-xs text-brand-primary/70">
-              Este producto no tiene insumos directos agregados individualmente.
-            </div>
-
-            <div v-else class="space-y-2">
-              <div
-                v-for="item in paginatedRecipeItems"
-                :key="item.id"
-                class="p-2.5 bg-brand-cream/20 rounded-xl border border-brand-primary/10 flex items-center justify-between text-xs"
-              >
-                <div>
-                  <span class="font-bold text-brand-secondary">{{ item.material_name || item.name || 'Insumo' }}</span>
-                  <span class="text-brand-primary/70 block text-[11px]">
-                    {{ item.quantity_used }} {{ item.unit }} &times; S/ {{ Number(item.unit_cost ?? item.cost_per_unit ?? 0).toFixed(4) }}
-                  </span>
-                </div>
-                <div class="flex items-center gap-3">
-                  <span class="font-black text-brand-secondary">
-                    S/ {{ Number(item.item_cost ?? item.item_total_cost ?? 0).toFixed(2) }}
-                  </span>
-                  <button
-                    type="button"
-                    @click="handleDeleteRecipeItem(item.id, item.material_name || item.name)"
-                    class="text-red-500 hover:text-red-700 p-1 cursor-pointer"
-                  >
-                    <Icon name="lucide:trash-2" class="w-4 h-4" />
-                  </button>
+            <!-- 1. Insumos calculados automáticamente desde la(s) Tanda(s) -->
+            <div v-if="hasBatchComposition" class="space-y-2">
+              <div v-if="isLoadingComposition" class="py-6 text-center text-xs text-brand-primary/70">
+                Calculando insumos porcionados...
+              </div>
+              <div v-else-if="proratedIngredients.length === 0" class="py-6 text-center text-xs text-brand-primary/70">
+                La tanda asignada aún no tiene insumos registrados.
+              </div>
+              <div v-else class="space-y-1.5 max-h-80 overflow-y-auto pr-1">
+                <div
+                  v-for="item in proratedIngredients"
+                  :key="item.raw_material_id"
+                  class="p-2.5 bg-brand-cream/25 rounded-xl border border-brand-primary/10 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="font-bold text-brand-secondary">{{ item.material_name }}</span>
+                      <span
+                        v-if="batchMappings.length > 1 && item.sources.length > 0"
+                        class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-brand-primary/10 text-brand-primary truncate max-w-[200px]"
+                        :title="item.sources.join(' + ')"
+                      >
+                        {{ item.sources.join(' + ') }}
+                      </span>
+                    </div>
+                    <span class="text-brand-primary/75 block text-[11px] font-medium">
+                      {{ formatProratedQty(item.quantity_used) }} {{ item.unit }} &times; S/ {{ Number(item.cost_per_unit || 0).toFixed(4) }}
+                    </span>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <span class="font-black text-brand-secondary block">
+                      S/ {{ item.total_cost.toFixed(2) }}
+                    </span>
+                    <span class="text-[10px] font-bold text-brand-primary/80">
+                      {{ formatProratedQty(item.quantity_used) }} {{ item.unit }}
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              <!-- Paginación de Insumos Directos -->
-              <div v-if="totalRecipePages > 1" class="flex items-center justify-between pt-2.5 mt-2 border-t border-brand-primary/10">
-                <span class="text-[11px] text-brand-primary/70 font-semibold">
-                  Página {{ currentRecipePage }} de {{ totalRecipePages }} ({{ recipeItems.length }} insumos)
-                </span>
-                <div class="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    @click="prevRecipePage"
-                    :disabled="currentRecipePage <= 1"
-                    class="px-2.5 py-1 rounded-lg border border-brand-primary/20 text-xs font-bold text-brand-secondary hover:bg-brand-cream/50 transition-all disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1"
-                    aria-label="Página anterior"
-                  >
-                    <Icon name="lucide:chevron-left" class="w-3.5 h-3.5" />
-                    <span>Anterior</span>
-                  </button>
-                  <button
-                    type="button"
-                    @click="nextRecipePage"
-                    :disabled="currentRecipePage >= totalRecipePages"
-                    class="px-2.5 py-1 rounded-lg border border-brand-primary/20 text-xs font-bold text-brand-secondary hover:bg-brand-cream/50 transition-all disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1"
-                    aria-label="Página siguiente"
-                  >
-                    <span>Siguiente</span>
-                    <Icon name="lucide:chevron-right" class="w-3.5 h-3.5" />
-                  </button>
+              <!-- 2. Empaques Directos de la composición -->
+              <div v-if="packagingItems.length > 0" class="pt-3 border-t border-brand-primary/10 space-y-1.5">
+                <h5 class="text-[11px] font-bold uppercase tracking-wider text-brand-primary/80 flex items-center gap-1.5">
+                  <Icon name="lucide:package" class="w-3.5 h-3.5 text-brand-primary" />
+                  Empaques Directos ({{ packagingItems.length }})
+                </h5>
+                <div
+                  v-for="pkg in packagingItems"
+                  :key="pkg.id"
+                  class="p-2 bg-amber-50/40 rounded-xl border border-amber-200/70 flex items-center justify-between text-xs"
+                >
+                  <div>
+                    <span class="font-bold text-brand-secondary">{{ pkg.material_name }}</span>
+                    <span class="text-brand-primary/70 block text-[11px]">
+                      {{ formatProratedQty(pkg.quantity_used) }} {{ pkg.unit }}
+                    </span>
+                  </div>
+                  <span class="font-black text-brand-secondary">
+                    S/ {{ pkg.total_cost.toFixed(2) }}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3. Insumos Directos Adicionales (si existen o si no usa tandas) -->
+            <div v-if="!hasBatchComposition || recipeItems.length > 0" :class="hasBatchComposition ? 'pt-3 border-t border-brand-primary/10 space-y-2' : 'space-y-2'">
+              <h5 v-if="hasBatchComposition" class="text-[11px] font-bold uppercase tracking-wider text-brand-secondary flex items-center gap-1.5">
+                <Icon name="lucide:plus-circle" class="w-3.5 h-3.5 text-brand-primary" />
+                Insumos Directos Adicionales ({{ recipeItems.length }})
+              </h5>
+
+              <div v-if="recipeItems.length === 0" class="py-8 text-center text-xs text-brand-primary/70">
+                Este producto no tiene insumos directos agregados individualmente.
+              </div>
+
+              <div v-else class="space-y-2">
+                <div
+                  v-for="item in paginatedRecipeItems"
+                  :key="item.id"
+                  class="p-2.5 bg-brand-cream/20 rounded-xl border border-brand-primary/10 flex items-center justify-between text-xs"
+                >
+                  <div>
+                    <span class="font-bold text-brand-secondary">{{ item.material_name || item.name || 'Insumo' }}</span>
+                    <span class="text-brand-primary/70 block text-[11px]">
+                      {{ item.quantity_used }} {{ item.unit }} &times; S/ {{ Number(item.unit_cost ?? item.cost_per_unit ?? 0).toFixed(4) }}
+                    </span>
+                  </div>
+                  <div class="flex items-center gap-3">
+                    <span class="font-black text-brand-secondary">
+                      S/ {{ Number(item.item_cost ?? item.item_total_cost ?? 0).toFixed(2) }}
+                    </span>
+                    <button
+                      type="button"
+                      @click="handleDeleteRecipeItem(item.id, item.material_name || item.name)"
+                      class="text-red-500 hover:text-red-700 p-1 cursor-pointer"
+                    >
+                      <Icon name="lucide:trash-2" class="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Paginación de Insumos Directos -->
+                <div v-if="totalRecipePages > 1" class="flex items-center justify-between pt-2.5 mt-2 border-t border-brand-primary/10">
+                  <span class="text-[11px] text-brand-primary/70 font-semibold">
+                    Página {{ currentRecipePage }} de {{ totalRecipePages }} ({{ recipeItems.length }} insumos)
+                  </span>
+                  <div class="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      @click="prevRecipePage"
+                      :disabled="currentRecipePage <= 1"
+                      class="px-2.5 py-1 rounded-lg border border-brand-primary/20 text-xs font-bold text-brand-secondary hover:bg-brand-cream/50 transition-all disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1"
+                      aria-label="Página anterior"
+                    >
+                      <Icon name="lucide:chevron-left" class="w-3.5 h-3.5" />
+                      <span>Anterior</span>
+                    </button>
+                    <button
+                      type="button"
+                      @click="nextRecipePage"
+                      :disabled="currentRecipePage >= totalRecipePages"
+                      class="px-2.5 py-1 rounded-lg border border-brand-primary/20 text-xs font-bold text-brand-secondary hover:bg-brand-cream/50 transition-all disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1"
+                      aria-label="Página siguiente"
+                    >
+                      <span>Siguiente</span>
+                      <Icon name="lucide:chevron-right" class="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

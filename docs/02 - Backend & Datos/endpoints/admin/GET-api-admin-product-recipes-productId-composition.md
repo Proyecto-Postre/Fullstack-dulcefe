@@ -11,7 +11,7 @@ fase: 8
 # `GET` /api/admin/product-recipes/:productId/composition
 
 ## Propósito
-Devuelve la composición Multi-Tanda completa de un producto comercial para alimentar el modal de configuración de tandas y empaques ([ProductBatchMappingModal.vue](file:///d:/Antigravity%20Proyects/ProyectoPostre/fullstack_dulcefe/app/components/admin/ProductBatchMappingModal.vue)). Incluye el arreglo `mappings[]` con todas las tandas/bases vinculadas, `dough_total_cost`, `packaging_items[]` y `total_product_cost` (manteniendo `mapping` apuntando a `mappings[0] ?? null` por compatibilidad retroactiva).
+Devuelve la composición Multi-Tanda completa de un producto comercial para alimentar la vista de costeo ([AdminRecipesTab.vue](file:///d:/Antigravity%20Proyects/ProyectoPostre/fullstack_dulcefe/app/components/admin/AdminRecipesTab.vue)) y el modal de configuración de tandas y empaques ([ProductBatchMappingModal.vue](file:///d:/Antigravity%20Proyects/ProyectoPostre/fullstack_dulcefe/app/components/admin/ProductBatchMappingModal.vue)). Incluye el arreglo `mappings[]` con todas las tandas/bases vinculadas, `prorated_ingredients[]` (insumos prorrateados y consolidados automáticamente según `units_contained / yield_units`, con sus bases de origen `sources[]`), `dough_total_cost`, `packaging_items[]` y `total_product_cost` (manteniendo `mapping` apuntando a `mappings[0] ?? null` por compatibilidad retroactiva).
 
 ## Requisitos de Seguridad
 * **Auth:** `requireAdmin(event)`
@@ -54,6 +54,17 @@ Devuelve la composición Multi-Tanda completa de un producto comercial para alim
       }
     ],
     "dough_total_cost": 4.79,
+    "prorated_ingredients": [
+      {
+        "raw_material_id": 10,
+        "material_name": "Harina",
+        "unit": "g",
+        "quantity_used": 85.71,
+        "cost_per_unit": 0.004,
+        "total_cost": 0.34,
+        "sources": ["Base: Masa Sablée Mini Tartaleta (5 cm)"]
+      }
+    ],
     "packaging_items": [
       {
         "id": 201,

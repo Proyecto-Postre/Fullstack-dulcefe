@@ -17,6 +17,9 @@ export interface CreateProductInput {
   variant_label?: string | null
   is_available?: boolean | null
   is_visible?: boolean | null
+  utilities_cost?: number | null
+  labor_minutes?: number | null
+  labor_rate_per_minute?: number | null
 }
 
 export interface UpdateProductInput {
@@ -32,6 +35,9 @@ export interface UpdateProductInput {
   variant_label?: string | null
   is_available?: boolean | null
   is_visible?: boolean | null
+  utilities_cost?: number | null
+  labor_minutes?: number | null
+  labor_rate_per_minute?: number | null
 }
 
 export interface CreateCategoryInput {
@@ -151,6 +157,15 @@ export class CatalogService {
     }
     if (dto.is_visible !== undefined) {
       updatePayload.is_visible = Boolean(dto.is_visible)
+    }
+    if (dto.utilities_cost !== undefined && dto.utilities_cost !== null && !isNaN(Number(dto.utilities_cost))) {
+      updatePayload.utilities_cost = Math.max(0, Number(Number(dto.utilities_cost).toFixed(2)))
+    }
+    if (dto.labor_minutes !== undefined && dto.labor_minutes !== null && !isNaN(Number(dto.labor_minutes))) {
+      updatePayload.labor_minutes = Math.max(0, Math.round(Number(dto.labor_minutes)))
+    }
+    if (dto.labor_rate_per_minute !== undefined && dto.labor_rate_per_minute !== null && !isNaN(Number(dto.labor_rate_per_minute))) {
+      updatePayload.labor_rate_per_minute = Math.max(0, Number(Number(dto.labor_rate_per_minute).toFixed(4)))
     }
 
     const { data, error } = await supabase

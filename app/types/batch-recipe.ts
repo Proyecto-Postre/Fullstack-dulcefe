@@ -84,11 +84,22 @@ export interface ProductBatchMappingItem {
   dough_cost: number // units_contained * unit_piece_cost
 }
 
+export interface ProratedIngredientItem {
+  raw_material_id: number
+  material_name: string
+  unit: string
+  quantity_used: number
+  cost_per_unit: number
+  total_cost: number
+  sources: string[]
+}
+
 export interface ProductBatchComposition {
   product_id: number
   mapping: ProductBatchMappingItem | null
   mappings: ProductBatchMappingItem[]
   dough_total_cost: number
+  prorated_ingredients: ProratedIngredientItem[]
   packaging_items: Array<{
     id: number
     raw_material_id: number
