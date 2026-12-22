@@ -95,6 +95,18 @@ describe('Environment Utility Suite — Dulce Fe', () => {
       expect(getCanonicalSiteUrl()).toBe('https://dulcefe.vercel.app')
     })
 
+    it('ignora NUXT_PUBLIC_SITE_URL apuntando a localhost en produccion o preview', () => {
+      process.env.NUXT_PUBLIC_SITE_URL = 'http://localhost:3000'
+      delete process.env.VERCEL_PROJECT_PRODUCTION_URL
+      delete process.env.VERCEL_URL
+      process.env.VERCEL_ENV = 'production'
+      expect(getCanonicalSiteUrl()).toBe('https://dulcefe.vercel.app')
+
+      process.env.VERCEL_ENV = 'preview'
+      process.env.VERCEL_URL = 'fullstack-dulcefe-preview.vercel.app'
+      expect(getCanonicalSiteUrl()).toBe('https://fullstack-dulcefe-preview.vercel.app')
+    })
+
     it('hace fallback a http://localhost:3000 en entorno de desarrollo por defecto', () => {
       delete process.env.NUXT_PUBLIC_SITE_URL
       delete process.env.VERCEL_PROJECT_PRODUCTION_URL
