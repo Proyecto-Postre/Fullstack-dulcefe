@@ -16,6 +16,9 @@ export interface CatalogProduct {
   variant_label?: string | null
   is_available?: boolean | null
   is_visible?: boolean | null
+  utilities_cost?: number | null
+  labor_minutes?: number | null
+  labor_rate_per_minute?: number | null
   created_at?: string
   updated_at?: string
 }

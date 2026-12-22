@@ -2,13 +2,16 @@
 tipo: informe-ejecucion
 fase: 8
 modulo: escandallo-inventario-flexible
-fecha: 2026-12-17
-estado: completado-dev
+fecha: 2026-12-21
+estado: listo-pr-dev
 relacionado:
   - "[[formulas-costeo]]"
   - "[[plan-tandas-porcionamiento-recetas]]"
+  - "[[estandarizacion-gramajes-rendimientos-mermas]]"
   - "[[POST-api-raw-materials-id-restock]]"
   - "[[PATCH-api-admin-orders-id-status]]"
+  - "[[GET-api-admin-product-recipes-productId-composition]]"
+  - "[[PUT-api-products-id]]"
 ---
 
 # Informe de Ejecución: Escandallo Base en Dev e Inventario Flexible (ERP Opción 2)
@@ -77,9 +80,36 @@ Todas las cantidades de ingredientes en `base_recipe_items` se registraron estri
 
 ---
 
-## 4. Pendientes Explícitos (Próxima Iteración)
+## 4. Calibración Final, Insumos Porcionados y Persistencia de CIF (2026-12-21)
 
-- **Vasos Cuchareables 12 oz (5 productos):** Red Velvet, Chocolate Húmedo, Mokka, Tres Leches y Selva Negra (cuando se entreguen las recetas de sus tortas base y rendimiento en vasos).
-- **Combos surtidos:** definir regla de combinaciones para `Combo Bocaditos Surtidos (Pack x50)` (actualmente oculto).
-- **Fotos y precios finales:** subir foto y confirmar precio definitivo de `Keke de Plátano` (`id: 70`) y `Keke de Plátano con Chispas` (`id: 71`).
-- **Calibración fina de rendimientos (`recipe_yields`)** y **replicación a Producción (`rklxfrwzuwjvnfcdhmei`)** una vez validado todo en `dulcefe-dev`.
+### 4.1 Calibración Culinaria Completa en `dulcefe-dev`
+- **Totales verificados en `dulcefe-dev` (`vsqmstoiexuqndunorio`):** **57 insumos**, **36 tandas maestras** (incluyendo **6 bases compartidas** y `0` tandas huérfanas), **50 rendimientos (`recipe_yields`)** y **75 productos mapeados** (`66` productos visibles para lanzamiento + `15` ocultos de pos-lanzamiento).
+- **Documentación maestra de gramajes y mermas:** se creó [[estandarizacion-gramajes-rendimientos-mermas]] como SSOT de pesos crudos, mermas operativas y gramaje exacto por pieza para cocina y futura ficha de recetas.
+- **Nuevas bases compartidas y separaciones:**
+  - `Base: Decoración Chantilly (Mini Tartaletas)` (`200 ml` -> `45 und`, `~4 ml/pieza`) enlazada a las 12 presentaciones de Mini Tartaletas.
+  - Separación de `Base: Masa Empanaditas Tradicionales` (`65 und`) y `Base: Aderezo Empanaditas` (`100 und`) + proteínas `Carne`/`Pollo` (`100 und`).
+  - Rendimientos por formato de corte en `Base: Masa Hojaldre Madre` (`200` Empanaditas Mixtas, `150` Mini Milhojitas, `175` Orejitas, `180` Enrolladitos de Hot Dog, `195` Canastillas de Aceituna).
+- **Nuevos productos comerciales:**
+  - `Brownie Clásico de Chocolate (Caja x12)` (corte 4x3, junto a `Caja x9` corte 3x3 y `Mini Brownies 6x6` de `36 und`).
+  - `Piononitos` (`id` 73–75, visibles), `Enrolladitos de Hot Dog` (`id` 76–78, visibles) y `Canastillas de Aceituna` (`id` 79–81, ocultos).
+  - Los 5 `Vasos Cuchareables` (`id` 47–51) ocultados (`is_visible = false`) para el lanzamiento.
+
+### 4.2 Vista de Escandallo Porcionado y Persistencia de CIF (Migración #25)
+- **Migración #25 (`20261222033548_add_product_cif_columns.sql`):** añade `utilities_cost`, `labor_minutes` y `labor_rate_per_minute` (`0.15` soles/min = `S/ 9.00/h`) a `public.products` con restricciones `CHECK >= 0`.
+- **Insumos porcionados en API y UI:** `BatchRecipeService.getProductBatchComposition` (`GET /api/admin/product-recipes/:productId/composition`) ahora retorna `prorated_ingredients[]` consolidados por materia prima (y corrige el redondeo de `cost_per_unit` a 4 decimales para insumos en gramos).
+- **Flujo unificado en `AdminRecipesTab.vue`:**
+  - Desglose automático de `Insumos Porcionados por Tanda` + `Empaques Directos`, ocultando el formulario antiguo de insumo directo detrás de un toggle discreto cuando el producto usa tandas.
+  - Indicador de rendimiento por tanda (`Rinde X u`) al lado de `Costo Tandas`.
+  - Calculadora de Mano de Obra por minutos en tiempo real (`min × S/ 0.15/min`) + Servicios, persistidos junto con el precio al hacer clic en `Guardar Precio y CIF en Vitrina` (`PUT /api/products/:id`).
+  - Tarjeta dedicada `Precio de Venta y Vitrina` con candado de costeo obligatorio, alerta de pérdida y atajos adaptativos (`20% / 25% / 30% / 35% neto` cuando incluye CIF; `50% x2 / 67% x3 / 75% x4 / 80% x5` cuando es solo costo directo).
+  - Persistencia de sub-pestaña y producto seleccionado en la URL (`?tab=escandallo&subtab=products&productId=...`) para evitar perder contexto al recargar.
+
+---
+
+## 5. Pendientes Exactos para Lanzamiento en Producción (`dulcefe-prod`)
+
+- **Ajustes manuales en `dulcefe-dev`:** calibrar `Servicios`, `Mano de Obra (min)` y `Precio en Vitrina` producto por producto, y subir fotos de `Piononitos` (`id` 73–75) y `Enrolladitos de Hot Dog` (`id` 76–78).
+- **Pase GitOps (`dev` -> `main`):** aplicar automáticamente Migraciones #24 (`store_settings`) y #25 (`products` CIF) en `dulcefe-prod` y desplegar en Vercel.
+- **Storage de `dulcefe-prod`:** copiar `catalog/keke-platano.jpg`, `catalog/keke-platano-chispas.jpg`, y las nuevas fotos de `Piononitos` y `Enrolladitos de Hot Dog` al bucket `product_images` de producción (`rklxfrwzuwjvnfcdhmei`).
+- **Replicación de datos calibrados (`dev` -> `prod`):** sincronizar insumos, productos (reescribiendo URLs a `rklxfrwzuwjvnfcdhmei`), tandas, rendimientos, mapeos, empaques y `store_settings`.
+- **Pos-lanzamiento:** `Vasos Cuchareables 12 oz` (5 productos), `Mini Triples` (6 productos), `Canastillas de Aceituna` (3 productos), `Combo Bocaditos Surtidos` (1 producto) y enlaces de redes sociales en `store_settings`.

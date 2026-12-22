@@ -88,7 +88,15 @@ export function useAdminRecipes(
 
     pendingRecipe.value = true
     recipeErrorMessage.value = ''
-    additionalCosts.value = defaultCif()
+    const baseCif = defaultCif()
+    const savedUtilities = activeProduct.value.utilities_cost
+    const savedLaborMins = activeProduct.value.labor_minutes
+    const savedLaborRate = activeProduct.value.labor_rate_per_minute ?? 0.15
+    additionalCosts.value = {
+      packaging: baseCif.packaging,
+      utilities: savedUtilities != null ? Number(savedUtilities) : baseCif.utilities,
+      labor: savedLaborMins != null ? Number((Number(savedLaborMins) * Number(savedLaborRate)).toFixed(2)) : baseCif.labor
+    }
 
     try {
       const res = await $fetch<RecipeApiResponse>(`/api/recipes/${activeProduct.value.id}`)
@@ -171,7 +179,11 @@ export function useAdminRecipes(
     }, 1000)
   }
 
-  async function publishProduct(): Promise<boolean> {
+  async function publishProduct(cifOverride?: {
+    utilities_cost?: number
+    labor_minutes?: number
+    labor_rate_per_minute?: number
+  }): Promise<boolean> {
     if (!activeProduct.value?.id) return false
     isPublishing.value = true
 
@@ -181,7 +193,8 @@ export function useAdminRecipes(
         body: {
           name: activeProduct.value.name,
           price: Number(publishData.value.price),
-          image_url: activeProduct.value.image_url
+          image_url: activeProduct.value.image_url,
+          ...(cifOverride || {})
         }
       })
       return !!res.success

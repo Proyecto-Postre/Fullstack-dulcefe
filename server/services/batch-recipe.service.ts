@@ -14,6 +14,7 @@ import type {
   ProductPackagingItemInput,
   ProductBatchMappingItem,
   ProductBatchComposition,
+  ProratedIngredientItem,
   QuickPieceDeductionInput,
   QuickPieceDeductionResult
 } from '../../app/types/batch-recipe'
@@ -344,6 +345,18 @@ export class BatchRecipeService {
     const mappingsResult: ProductBatchMappingItem[] = []
     let doughTotalCost = 0
     const batchCache = new Map<number, BaseRecipeDetail>()
+    const proratedMap = new Map<
+      number,
+      {
+        raw_material_id: number
+        material_name: string
+        unit: string
+        quantity_used: number
+        cost_per_unit: number
+        total_cost: number
+        sources: Set<string>
+      }
+    >()
 
     for (const mappingData of mappingRows || []) {
       if (!mappingData.recipe_yields) continue
@@ -365,8 +378,31 @@ export class BatchRecipeService {
       const matchedYield = fullBatch.yields.find((y) => y.id === yld.id)
       const unitPieceCost = matchedYield ? matchedYield.unit_cost : 0
       const unitsContained = Number(mappingData.units_contained) || 1
-      const portionFraction = matchedYield?.yield_units ? Number((unitsContained / matchedYield.yield_units).toFixed(4)) : 0
+      const exactFraction = matchedYield?.yield_units ? unitsContained / matchedYield.yield_units : 0
+      const portionFraction = Number(exactFraction.toFixed(4))
       const rowDoughCost = Number((unitsContained * unitPieceCost).toFixed(2))
+
+      // Acumular insumos porcionados proporcionalmente a la fracción de tanda
+      for (const item of fullBatch.items) {
+        const proratedQty = item.quantity_used * exactFraction
+        const proratedCost = item.item_total_cost * exactFraction
+        const existing = proratedMap.get(item.raw_material_id)
+        if (existing) {
+          existing.quantity_used += proratedQty
+          existing.total_cost += proratedCost
+          existing.sources.add(baseRec.name)
+        } else {
+          proratedMap.set(item.raw_material_id, {
+            raw_material_id: item.raw_material_id,
+            material_name: item.material_name,
+            unit: item.unit,
+            quantity_used: proratedQty,
+            cost_per_unit: item.cost_per_unit,
+            total_cost: proratedCost,
+            sources: new Set([baseRec.name])
+          })
+        }
+      }
 
       doughTotalCost = Number((doughTotalCost + rowDoughCost).toFixed(2))
       mappingsResult.push({
@@ -382,6 +418,18 @@ export class BatchRecipeService {
         dough_cost: rowDoughCost
       })
     }
+
+    const proratedIngredients: ProratedIngredientItem[] = Array.from(proratedMap.values())
+      .map((entry) => ({
+        raw_material_id: entry.raw_material_id,
+        material_name: entry.material_name,
+        unit: entry.unit,
+        quantity_used: Number(entry.quantity_used.toFixed(2)),
+        cost_per_unit: entry.cost_per_unit,
+        total_cost: Number(entry.total_cost.toFixed(2)),
+        sources: Array.from(entry.sources)
+      }))
+      .sort((a, b) => a.material_name.localeCompare(b.material_name))
 
     const mappingResult: ProductBatchMappingItem | null = mappingsResult[0] ?? null
 
@@ -422,6 +470,7 @@ export class BatchRecipeService {
       mapping: mappingResult,
       mappings: mappingsResult,
       dough_total_cost: doughTotalCost,
+      prorated_ingredients: proratedIngredients,
       packaging_items: packagingItems,
       total_product_cost: totalProductCost
     }
@@ -864,7 +913,7 @@ export class BatchRecipeService {
         purchase_price: Number(mat?.purchase_price ?? 0),
         purchase_quantity: purchaseQty,
         quantity_used: quantityUsed,
-        cost_per_unit: Number(centsToSoles(Math.round(costPerUnitCents))),
+        cost_per_unit: Number((costPerUnitCents / 100).toFixed(4)),
         item_total_cost: Number(centsToSoles(itemCostCents))
       }
     })
