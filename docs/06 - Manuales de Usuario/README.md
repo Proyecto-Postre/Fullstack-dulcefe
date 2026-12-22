@@ -15,6 +15,7 @@ Esta carpeta contiene guías prácticas, directas e intuitivas diseñadas para q
 | [Manual 04: Pantalla de Cocina (KDS)](./manual-04-pantalla-cocina-kds.md) | Interfaz táctil para tablets en cocina, semáforos de urgencia y horneado en lotes. | Equipo de Cocina | 2 min |
 | [Manual 05: Almacén, Insumos & Mermas](./manual-05-almacen-insumos-y-mermas.md) | Registro de compras, costo por gramo, stock mínimo y descargo rápido si algo se quema. | Almacén & Producción | 3 min |
 | [Manual 06: Auditoría, Kárdex & Trazabilidad](./manual-06-auditoria-kardex-y-trazabilidad.md) | Balance de movimientos de almacén, bitácora de eventos, mermas y exportación Excel. | Administración & Gerencia | 3 min |
+| [Manual 07: Configuración de Tienda y Reglas Operativas](./manual-07-configuracion-tienda.md) | Cómo configurar apertura de tienda, entregas, horarios, pagos, QR, límites, KDS y alertas. | Administración & Dueño | 4 min |
 
 ---
 

@@ -3,11 +3,13 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { toast } from 'vue-sonner'
 import {
   type KdsOrder,
+  type KdsUrgencyOptions,
   calculateDeliveryUrgency,
   sortKdsOrdersByUrgency,
   aggregateBatchBakingRequirements,
   type BatchIngredientSummary
 } from '~/utils/kds'
+import type { StoreSettings } from '~/types/settings'
 
 definePageMeta({
   layout: false, // Pantalla completa dedicada para tablet de cocina/taller
@@ -23,6 +25,30 @@ const activeFilter = ref<'all' | 'pending' | 'processing' | 'ready'>('all')
 const lastUpdated = ref<string>('')
 
 const isAuthError = ref<boolean>(false)
+const kdsUrgencyOptions = ref<KdsUrgencyOptions>({
+  urgentMinutes: 120,
+  warningMinutes: 240,
+  defaultDeliveryTime: '18:00'
+})
+
+async function fetchKdsSettings() {
+  try {
+    const res = await $fetch<{ success: boolean; data: StoreSettings }>('/api/admin/settings')
+    if (res?.success && res.data?.operations) {
+      kdsUrgencyOptions.value = {
+        urgentMinutes: res.data.operations.kds_urgent_minutes,
+        warningMinutes: res.data.operations.kds_warning_minutes,
+        defaultDeliveryTime: res.data.operations.kds_default_delivery_time
+      }
+    }
+  } catch {
+    // Mantiene umbrales por defecto si falla la carga
+  }
+}
+
+function getOrderUrgency(order: KdsOrder) {
+  return calculateDeliveryUrgency(order.delivery_date, order.delivery_time, undefined, kdsUrgencyOptions.value)
+}
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
@@ -73,7 +99,7 @@ const filteredOrders = computed(() => {
   if (activeFilter.value !== 'all') {
     list = list.filter((o) => o.status === activeFilter.value)
   }
-  return sortKdsOrdersByUrgency(list)
+  return sortKdsOrdersByUrgency(list, undefined, kdsUrgencyOptions.value)
 })
 
 const batchIngredients = computed<BatchIngredientSummary[]>(() => {
@@ -83,7 +109,9 @@ const batchIngredients = computed<BatchIngredientSummary[]>(() => {
 async function advanceOrderStatus(order: KdsOrder, nextStatus: 'processing' | 'ready' | 'completed') {
   isUpdating.value = order.id
   try {
-    await $fetch(`/api/admin/orders/${order.id}/status`, {
+    const res = await $fetch<{
+      inventory_warnings?: Array<{ name: string; after: number; unit: string }>
+    }>(`/api/admin/orders/${order.id}/status`, {
       method: 'PATCH',
       body: { status: nextStatus }
     })
@@ -94,6 +122,12 @@ async function advanceOrderStatus(order: KdsOrder, nextStatus: 'processing' | 'r
     } else {
       order.status = nextStatus
       toast.success(`Comanda actualizada a: ${nextStatus === 'processing' ? 'En Horno' : 'Lista para Despacho'}`)
+      if (res?.inventory_warnings && res.inventory_warnings.length > 0) {
+        const list = res.inventory_warnings.map((w) => `${w.name} (${w.after} ${w.unit})`).join(', ')
+        toast.warning('Insumos con saldo negativo en almacén', {
+          description: `Recuerda registrar compra de: ${list}`
+        })
+      }
     }
   } catch (err: unknown) {
     const patchErr = err as { data?: { error?: { message?: string } }; message?: string }
@@ -112,6 +146,7 @@ function toggleFullscreen() {
 }
 
 onMounted(() => {
+  fetchKdsSettings()
   fetchKdsOrders()
   pollTimer = setInterval(fetchKdsOrders, 15000)
 })
@@ -294,9 +329,9 @@ onUnmounted(() => {
           :key="order.id"
           class="bg-[#182014] rounded-2xl border-2 overflow-hidden flex flex-col justify-between shadow-xl transition-all"
           :class="[
-            calculateDeliveryUrgency(order.delivery_date, order.delivery_time).level === 'overdue'
+            getOrderUrgency(order).level === 'overdue'
               ? 'border-red-600 shadow-red-950/50 ring-2 ring-red-500/50'
-              : calculateDeliveryUrgency(order.delivery_date, order.delivery_time).level === 'urgent'
+              : getOrderUrgency(order).level === 'urgent'
                 ? 'border-amber-500 shadow-amber-950/30'
                 : 'border-[#2a371e] hover:border-[#3d502b]'
           ]"
@@ -312,11 +347,11 @@ onUnmounted(() => {
               <span
                 :class="[
                   'text-xs px-2.5 py-1 rounded-md font-black border flex items-center gap-1',
-                  calculateDeliveryUrgency(order.delivery_date, order.delivery_time).badgeClass
+                  getOrderUrgency(order).badgeClass
                 ]"
               >
                 <Icon name="lucide:clock" class="w-3.5 h-3.5" />
-                {{ calculateDeliveryUrgency(order.delivery_date, order.delivery_time).badgeLabel }}
+                {{ getOrderUrgency(order).badgeLabel }}
               </span>
             </div>
 

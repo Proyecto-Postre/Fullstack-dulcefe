@@ -2,6 +2,8 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import type { CatalogProduct } from '~/types/catalog'
 import type { CatalogProductVariant } from '~/composables/useCatalog'
+import { formatProductQuantity } from '~/composables/useCatalog'
+import { useStoreSettings } from '~/composables/useStoreSettings'
 import { toast } from 'vue-sonner'
 
 const props = defineProps<{
@@ -27,6 +29,14 @@ const activeProduct = computed<CatalogProduct | null>(() => {
   }
   return props.product
 })
+
+const currentProduct = computed<CatalogProduct | null>(() => activeProduct.value || props.product)
+
+const unitPrice = computed<number>(() => Number(currentProduct.value?.price ?? 0))
+
+const totalPrice = computed<number>(() => unitPrice.value * quantity.value)
+
+const quantityDisplay = computed(() => formatProductQuantity(currentProduct.value))
 
 const activeImageUrl = computed<string>(() => {
   if (activeProduct.value?.image_url && activeProduct.value.image_url.trim() !== '') {
@@ -214,21 +224,23 @@ onBeforeUnmount(() => {
   }
 })
 
-const maxOrderQuantity = 99
+const { settings: storeSettings } = useStoreSettings()
+const maxOrderQuantity = computed(() => Math.max(1, Number(storeSettings.value.commerce.max_quantity_per_item || 50)))
 
+const isStoreClosed = computed(() => !storeSettings.value.store.is_store_open)
 const isPaused = computed(() => activeProduct.value?.is_available === false)
 
 const isAvailable = computed(() => {
-  return Boolean(activeProduct.value && Number(activeProduct.value.price) > 0 && !isPaused.value)
+  return Boolean(activeProduct.value && Number(activeProduct.value.price) > 0 && !isPaused.value && !isStoreClosed.value)
 })
 
 function increment() {
   if (!activeProduct.value) return
-  if (quantity.value < maxOrderQuantity) {
+  if (quantity.value < maxOrderQuantity.value) {
     quantity.value++
   } else {
     toast.info('Límite por pedido', {
-      description: `Para pedidos mayores a ${maxOrderQuantity} unidades, contáctanos por WhatsApp.`
+      description: `Para pedidos mayores a ${maxOrderQuantity.value} unidades, contáctanos por WhatsApp.`
     })
   }
 }
@@ -299,7 +311,7 @@ async function copyProductShareLink() {
         class="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 md:p-6"
         role="dialog"
         aria-modal="true"
-        :aria-label="product.name"
+        :aria-label="currentProduct?.name || product.name"
       >
         <!-- Backdrop con desenfoque suave -->
         <div 
@@ -311,7 +323,7 @@ async function copyProductShareLink() {
 
         <!-- Panel del Modal (Adaptativo: Bottom Sheet en móvil, Diálogo en Desktop) -->
         <div 
-          class="modal-sheet-panel relative w-full max-w-3xl bg-surface rounded-t-[2.5rem] sm:rounded-[2.5rem] shadow-2xl border border-brand-primary/15 overflow-hidden flex flex-col md:flex-row z-10 max-h-[92dvh] sm:max-h-[88vh]"
+          class="modal-sheet-panel relative w-full max-w-4xl bg-surface rounded-t-[2.5rem] sm:rounded-[2.5rem] shadow-2xl border border-brand-primary/15 overflow-hidden flex flex-col md:flex-row z-10 max-h-[92dvh] sm:max-h-[88vh] md:min-h-[30rem]"
           :style="modalSheetStyle"
           @click.stop
         >
@@ -351,7 +363,7 @@ async function copyProductShareLink() {
           </div>
 
           <!-- Imagen del Producto -->
-          <div class="w-full md:w-1/2 h-56 sm:h-72 md:h-auto relative bg-brand-cream/50 overflow-hidden shrink-0 flex items-center justify-center">
+          <div class="w-full md:w-[46%] h-56 sm:h-72 md:h-auto relative bg-brand-cream/50 overflow-hidden shrink-0 flex items-center justify-center">
             <img 
               v-if="activeImageUrl && activeImageUrl.trim() !== ''"
               :src="activeImageUrl" 
@@ -380,16 +392,16 @@ async function copyProductShareLink() {
             </div>
           </div>
 
-          <!-- Contenido y Acciones -->
-          <div class="p-6 sm:p-8 flex-1 flex flex-col justify-between overflow-y-auto overscroll-contain">
-            <div>
+          <!-- Contenido y Acciones (Cuerpo desplazable + Pie fijo con precio y compra en mobile/desktop) -->
+          <div class="flex-1 md:w-[54%] flex flex-col min-h-0 overflow-hidden">
+            <div class="p-6 sm:p-8 pb-4 flex-1 overflow-y-auto overscroll-contain min-h-0">
               <div class="flex items-center gap-2 text-brand-primary text-xs font-bold uppercase tracking-wider mb-2">
                 <Icon name="lucide:sparkles" class="w-3.5 h-3.5 text-brand-accent" />
                 <span>Especialidad Artesanal</span>
               </div>
 
               <h2 class="text-2xl sm:text-3xl font-playfair font-black text-brand-secondary mb-3 leading-tight">
-                {{ displayName || (activeProduct || product).name }}
+                {{ displayName || currentProduct?.name }}
               </h2>
 
               <!-- Selector de Presentación / Tamaño dentro del Modal -->
@@ -405,45 +417,48 @@ async function copyProductShareLink() {
                     @click="selectedVariantId = variant.product.id"
                     :class="[
                       'px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border',
-                      (activeProduct || product).id === variant.product.id
+                      currentProduct?.id === variant.product.id
                         ? 'bg-brand-primary text-white border-brand-primary shadow-soft-sm'
                         : 'bg-brand-cream/70 text-brand-secondary border-brand-primary/15 hover:border-brand-primary/40'
                     ]"
                   >
-                    {{ variant.label }} · S/ {{ Number(variant.product.price).toFixed(2) }}
+                    {{ variant.label }}
                   </button>
                 </div>
               </div>
 
               <p class="text-sm text-brand-secondary/85 leading-relaxed font-medium mb-6">
-                {{ (activeProduct || product).description || 'Elaborado con masa fresca e insumos seleccionados bajo rigurosos estándares de repostería fina. Ideal para celebraciones especiales y compartir momentos dulces.' }}
+                {{ currentProduct?.description || 'Elaborado con masa fresca e insumos seleccionados bajo rigurosos estándares de repostería fina. Ideal para celebraciones especiales y compartir momentos dulces.' }}
               </p>
 
               <!-- Características Clave del Atelier -->
-              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-6 text-xs font-semibold text-brand-secondary/85">
-                <div class="flex items-center gap-2 p-2.5 rounded-xl bg-brand-cream/60 border border-brand-primary/10">
+              <div class="flex flex-wrap gap-2.5 mb-2 text-xs font-semibold text-brand-secondary/85">
+                <div class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-brand-cream/60 border border-brand-primary/10">
                   <Icon name="lucide:clock" class="w-4 h-4 text-brand-primary shrink-0" />
-                  <span class="truncate">Consumo: {{ (activeProduct || product).shelf_life || '3-4 días' }}</span>
+                  <span>Consumo: {{ currentProduct?.shelf_life || storeSettings.store.default_shelf_life_text || '3-4 días' }}</span>
                 </div>
-                <div v-if="(activeProduct || product).portions" class="flex items-center gap-2 p-2.5 rounded-xl bg-brand-cream/60 border border-brand-primary/10">
-                  <Icon name="lucide:users" class="w-4 h-4 text-brand-primary shrink-0" />
-                  <span class="truncate">{{ (activeProduct || product).portions }} {{ (activeProduct || product).portions === 1 ? 'porción aprox.' : 'porciones aprox.' }}</span>
-                </div>
-                <div class="flex items-center gap-2 p-2.5 rounded-xl bg-brand-cream/60 border border-brand-primary/10" :class="{ 'col-span-2 sm:col-span-1': !product.portions }">
-                  <Icon name="lucide:shield-check" class="w-4 h-4 text-brand-primary shrink-0" />
-                  <span class="truncate">100% Artesanal</span>
+                <div v-if="quantityDisplay" class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-brand-cream/60 border border-brand-primary/10">
+                  <Icon :name="quantityDisplay.isApproximate ? 'lucide:users' : 'lucide:package'" class="w-4 h-4 text-brand-primary shrink-0" />
+                  <span>{{ quantityDisplay.valueLabel }}</span>
                 </div>
               </div>
             </div>
 
-            <!-- Precios y Botón de Añadir -->
-            <div class="pt-5 border-t border-brand-primary/15 mt-auto">
-              <div class="flex items-baseline justify-between mb-4">
-                <span class="text-xs font-bold text-brand-primary/70 uppercase tracking-wider">Precio Unitario</span>
+            <!-- Precios y Botón de Añadir (Fijo en la parte inferior) -->
+            <div class="shrink-0 px-6 py-4 sm:px-8 sm:py-5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-brand-primary/15 bg-surface/95 backdrop-blur-sm">
+              <div class="flex items-center justify-between gap-3 mb-3.5">
+                <div>
+                  <span class="text-xs font-bold text-brand-primary/75 uppercase tracking-wider block">
+                    {{ quantity > 1 ? `Total (${quantity} unid.)` : 'Precio unitario' }}
+                  </span>
+                  <span v-if="quantity > 1" class="text-[11px] font-semibold text-brand-primary/65 block mt-0.5">
+                    S/ {{ unitPrice.toFixed(2) }} c/u
+                  </span>
+                </div>
                 <div class="flex items-baseline gap-1">
                   <span class="text-xs font-bold text-brand-primary">S/</span>
-                  <span class="text-2xl font-inter font-black text-brand-secondary">
-                    {{ Number(product.price).toFixed(2) }}
+                  <span class="text-2xl font-inter font-black text-brand-secondary tabular-nums">
+                    {{ totalPrice.toFixed(2) }}
                   </span>
                 </div>
               </div>
@@ -460,7 +475,7 @@ async function copyProductShareLink() {
                   >
                     <Icon name="lucide:minus" class="w-3.5 h-3.5" />
                   </button>
-                  <span class="w-9 text-center font-bold text-sm font-inter text-brand-secondary">
+                  <span class="w-9 text-center font-bold text-sm font-inter text-brand-secondary tabular-nums">
                     {{ quantity }}
                   </span>
                   <button 
@@ -479,10 +494,10 @@ async function copyProductShareLink() {
                   @click="handleAdd"
                   type="button"
                   :disabled="!isAvailable"
-                  class="flex-1 py-3.5 px-6 rounded-full bg-brand-primary hover:bg-brand-secondary text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-soft-sm hover:shadow-soft-md transition-all active:scale-95 cursor-pointer disabled:bg-brand-cream/80 disabled:text-brand-primary/40 disabled:cursor-not-allowed"
+                  class="flex-1 py-3.5 px-5 rounded-full bg-brand-primary hover:bg-brand-secondary text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-soft-sm hover:shadow-soft-md transition-all active:scale-95 cursor-pointer whitespace-nowrap disabled:bg-brand-cream/80 disabled:text-brand-primary/40 disabled:cursor-not-allowed"
                 >
                   <Icon name="lucide:shopping-bag" class="w-4 h-4" />
-                  <span>{{ isAvailable ? `Agregar (S/ ${(Number((activeProduct || product).price) * quantity).toFixed(2)})` : (isPaused ? 'No disponible por el momento' : 'Agotado por hoy') }}</span>
+                  <span>{{ isAvailable ? (quantity > 1 ? `Agregar · S/ ${totalPrice.toFixed(2)}` : 'Agregar al pedido') : (isStoreClosed ? 'Tienda pausada temporalmente' : (isPaused ? 'No disponible por el momento' : 'Agotado por hoy')) }}</span>
                 </button>
               </div>
             </div>

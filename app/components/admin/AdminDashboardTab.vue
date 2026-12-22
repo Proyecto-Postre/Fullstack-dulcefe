@@ -584,14 +584,21 @@ onUnmounted(() => {
                 </div>
                 <div class="min-w-0">
                   <h4 class="font-bold text-xs sm:text-sm text-[#2A321B] truncate">{{ m.name }}</h4>
-                  <p class="text-[11px] text-[#4A5D23]/70 font-medium">
-                    Stock: {{ Number(m.stock || 0) }} {{ m.unit }}
+                  <p :class="['text-[11px] font-medium', Number(m.stock || 0) < 0 ? 'text-red-700 font-bold' : 'text-[#4A5D23]/70']">
+                    {{ Number(m.stock || 0) < 0 ? `Saldo: ${Number(m.stock || 0)} ${m.unit} (por comprar)` : `Stock: ${Number(m.stock || 0)} ${m.unit}` }}
                   </p>
                 </div>
               </div>
               <div class="flex items-center gap-2 shrink-0">
-                <span class="px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                  Crítico
+                <span
+                  :class="[
+                    'px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold border',
+                    Number(m.stock || 0) < 0
+                      ? 'bg-red-50 text-red-800 border-red-200'
+                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                  ]"
+                >
+                  {{ Number(m.stock || 0) < 0 ? 'Negativo' : 'Crítico' }}
                 </span>
                 <button
                   @click="openMaterialModal(m)"

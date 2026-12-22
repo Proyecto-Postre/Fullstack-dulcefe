@@ -646,11 +646,14 @@ export type Database = {
           is_available: boolean | null
           is_featured: boolean | null
           is_visible: boolean | null
+          labor_minutes?: number | null
+          labor_rate_per_minute?: number | null
           name: string
           parent_product_id: number | null
           portions: number | null
           price: number | null
           shelf_life: string | null
+          utilities_cost?: number | null
           variant_label: string | null
         }
         Insert: {
@@ -662,11 +665,14 @@ export type Database = {
           is_available?: boolean | null
           is_featured?: boolean | null
           is_visible?: boolean | null
+          labor_minutes?: number | null
+          labor_rate_per_minute?: number | null
           name: string
           parent_product_id?: number | null
           portions?: number | null
           price?: number | null
           shelf_life?: string | null
+          utilities_cost?: number | null
           variant_label?: string | null
         }
         Update: {
@@ -678,11 +684,14 @@ export type Database = {
           is_available?: boolean | null
           is_featured?: boolean | null
           is_visible?: boolean | null
+          labor_minutes?: number | null
+          labor_rate_per_minute?: number | null
           name?: string
           parent_product_id?: number | null
           portions?: number | null
           price?: number | null
           shelf_life?: string | null
+          utilities_cost?: number | null
           variant_label?: string | null
         }
         Relationships: [
@@ -831,6 +840,47 @@ export type Database = {
             columns: ["base_recipe_id"]
             isOneToOne: false
             referencedRelation: "base_recipes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      store_settings: {
+        Row: {
+          commerce: Json
+          delivery: Json
+          id: number
+          operations: Json
+          payments: Json
+          store: Json
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          commerce?: Json
+          delivery?: Json
+          id?: number
+          operations?: Json
+          payments?: Json
+          store?: Json
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          commerce?: Json
+          delivery?: Json
+          id?: number
+          operations?: Json
+          payments?: Json
+          store?: Json
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "store_settings_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]

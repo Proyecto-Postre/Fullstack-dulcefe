@@ -4,6 +4,8 @@ import { navigateTo } from 'nuxt/app'
 import { useCartStore } from '~/stores/cart'
 import { useAuthStore } from '~/stores/auth'
 import { useCheckout } from '~/composables/useCheckout'
+import { useStoreSettings } from '~/composables/useStoreSettings'
+import { calculateShippingFeeCents } from '~/types/settings'
 import type { CheckoutMode, CheckoutFormData, CheckoutPayload } from '~/types/checkout'
 import CheckoutModeSelector from '~/components/checkout/CheckoutModeSelector.vue'
 import CheckoutCustomerForm from '~/components/checkout/CheckoutCustomerForm.vue'
@@ -17,6 +19,7 @@ import { toast } from 'vue-sonner'
 const cartStore = useCartStore()
 const authStore = useAuthStore()
 const { isSubmitting, errorMessage, errorDetails, submitCheckout } = useCheckout()
+const { settings: storeSettings, loadSettings } = useStoreSettings()
 
 const checkoutMode = ref<CheckoutMode>('direct')
 const isUploadingReceipt = ref<boolean>(false)
@@ -55,6 +58,7 @@ function autoFillUserData() {
 }
 
 onMounted(async () => {
+  loadSettings()
   if (authStore.isLoggedIn) {
     if (!authStore.profile) await authStore.fetchProfile()
     if (!authStore.hasFetchedAddresses) await authStore.fetchAddresses()
@@ -113,16 +117,34 @@ watch(() => cartStore.items.length, (newLength) => {
   }
 })
 
+const computedShippingFee = computed<number>(() => {
+  const subtotalCents = Math.round(cartStore.cartTotal * 100)
+  return (
+    calculateShippingFeeCents(
+      storeSettings.value.delivery,
+      subtotalCents,
+      checkoutMode.value === 'direct' ? 'direct' : 'whatsapp_chat',
+      formData.value.deliveryMode
+    ) / 100
+  )
+})
+
+const computedGrandTotal = computed<number>(() => cartStore.cartTotal + computedShippingFee.value)
+
 const isPhoneValid = computed<boolean>(() => {
   const p = formData.value.phone.replace(/\D/g, '')
   if (!p) {
-    return checkoutMode.value === 'chat'
+    return checkoutMode.value === 'chat' && !storeSettings.value.delivery.require_phone_in_chat_mode
   }
   const clean = (p.startsWith('51') && p.length === 11) ? p.slice(2) : p
   return clean.length === 9 && clean.startsWith('9')
 })
 
 const isFormValid = computed<boolean>(() => {
+  if (!storeSettings.value.store.is_store_open) return false
+  const minAmt = Number(storeSettings.value.commerce.min_order_amount || 0)
+  if (minAmt > 0 && cartStore.cartTotal < minAmt) return false
+
   const hasName = formData.value.name.trim().length >= 2
   if (!isPhoneValid.value) return false
   if (checkoutMode.value === 'chat') {
@@ -131,6 +153,16 @@ const isFormValid = computed<boolean>(() => {
   const rawP = formData.value.phone.replace(/\D/g, '')
   const cleanP = (rawP.startsWith('51') && rawP.length === 11) ? rawP.slice(2) : rawP
   const hasPhone = cleanP.length === 9 && cleanP.startsWith('9')
+
+  const payMethod = formData.value.paymentMethod || 'cash'
+  if (payMethod === 'yape' || payMethod === 'plin') {
+    if (storeSettings.value.payments.require_payment_receipt && !formData.value.paymentReceiptUrl?.trim()) {
+      return false
+    }
+    if (storeSettings.value.payments.require_payment_reference && !formData.value.paymentReference?.trim()) {
+      return false
+    }
+  }
 
   if (formData.value.deliveryMode === 'meeting_point') {
     const hasMeetingPoint = (formData.value.meetingPointDetails?.trim().length || 0) >= 3 || formData.value.address.trim().length >= 3
@@ -205,9 +237,7 @@ async function processCheckout(): Promise<void> {
   if (formData.value.isCustomSchedule && formData.value.deliveryTime?.trim()) {
     resolvedDeliveryTime = formatDeliveryTime(formData.value.deliveryTime) || formData.value.deliveryTime.trim()
   } else if (formData.value.deliverySlot) {
-    if (formData.value.deliverySlot === 'morning') resolvedDeliveryTime = '08:00 - 10:00'
-    else if (formData.value.deliverySlot === 'night') resolvedDeliveryTime = '19:00 - 22:00'
-    else if (formData.value.deliverySlot === 'special') resolvedDeliveryTime = 'Por coordinar'
+    resolvedDeliveryTime = storeSettings.value.delivery.slots[formData.value.deliverySlot]?.time_range || 'Por coordinar'
   } else if (formData.value.deliveryTime) {
     resolvedDeliveryTime = formatDeliveryTime(formData.value.deliveryTime) || formData.value.deliveryTime.trim()
   }
@@ -299,6 +329,7 @@ async function processCheckout(): Promise<void> {
             :payment-method="formData.paymentMethod || 'cash'"
             :payment-reference="formData.paymentReference || ''"
             :payment-receipt-url="formData.paymentReceiptUrl || ''"
+            :order-total="computedGrandTotal"
             @update:payment-method="formData.paymentMethod = $event"
             @update:payment-reference="formData.paymentReference = $event"
             @update:payment-receipt-url="formData.paymentReceiptUrl = $event"
@@ -327,6 +358,7 @@ async function processCheckout(): Promise<void> {
         <div class="lg:col-span-1">
           <CheckoutSummaryCard
             :mode="checkoutMode"
+            :delivery-mode="formData.deliveryMode"
             :is-valid="isFormValid"
             :is-submitting="isSubmitting"
             :is-uploading="isUploadingReceipt"

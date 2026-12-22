@@ -12,7 +12,7 @@
   - `docs/Dashboard.md` (Índice de la arquitectura y estado del proyecto).
 
 ## 3. Calidad y Cero Regresiones
-- Mantener la suite de pruebas pasando limpia (`npm test`, 320 pruebas actuales).
+- Mantener la suite de pruebas pasando limpia (`npm test`, 341 pruebas actuales).
 - Todo commit debe pasar validación de `npm run lint`, `npm run typecheck` y compilar con `npm run build`.
 - Cero emojis en archivos de código, respuestas técnicas y commits.
 

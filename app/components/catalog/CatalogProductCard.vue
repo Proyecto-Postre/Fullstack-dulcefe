@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import type { CatalogProduct } from '~/types/catalog'
 import type { CatalogProductVariant } from '~/composables/useCatalog'
+import { formatProductQuantity } from '~/composables/useCatalog'
 
 const props = defineProps<{
   product: CatalogProduct
@@ -38,6 +39,7 @@ const activeImageUrl = computed<string>(() => {
 
 const isPaused = computed<boolean>(() => activeProduct.value.is_available === false)
 const isBuyable = computed<boolean>(() => Number(activeProduct.value.price) > 0 && !isPaused.value)
+const quantityDisplay = computed(() => formatProductQuantity(activeProduct.value))
 </script>
 
 <template>
@@ -109,9 +111,9 @@ const isBuyable = computed<boolean>(() => Number(activeProduct.value.price) > 0 
           </button>
         </div>
 
-        <p v-if="activeProduct.portions" class="inline-flex items-center gap-1 text-[9px] sm:text-[11px] font-semibold text-brand-primary/75 mb-1.5">
-          <Icon name="lucide:users" class="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-          <span>{{ activeProduct.portions }} {{ activeProduct.portions === 1 ? 'porción aprox.' : 'porciones aprox.' }}</span>
+        <p v-if="quantityDisplay" class="inline-flex items-center gap-1 text-[9px] sm:text-[11px] font-semibold text-brand-primary/75 mb-1.5">
+          <Icon :name="quantityDisplay.isApproximate ? 'lucide:users' : 'lucide:package'" class="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+          <span>{{ quantityDisplay.valueLabel }}</span>
         </p>
       </div>
 

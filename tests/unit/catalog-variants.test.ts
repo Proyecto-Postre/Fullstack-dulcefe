@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupCatalogProducts, extractVariantParts } from '../../app/composables/useCatalog'
+import { groupCatalogProducts, extractVariantParts, formatProductQuantity, isApproximatePortionProduct } from '../../app/composables/useCatalog'
 import type { CatalogProduct } from '../../app/types/catalog'
 
 describe('Catalog Variants Grouping — Dulce Fe', () => {
@@ -59,5 +59,70 @@ describe('Catalog Variants Grouping — Dulce Fe', () => {
     expect(groups).toHaveLength(2)
     expect(groups.map(g => g.displayName)).toEqual(['Postre Visible Disponible', 'Postre Pausado'])
     expect(groups[1]?.primaryProduct.is_available).toBe(false)
+  })
+
+  it('muestra cantidades exactas sin aprox. para bocaditos, cajas e individuales', () => {
+    expect(formatProductQuantity({
+      name: 'Mini Alfajores Clásicos (Caja x25)',
+      category_id: 'bocaditos-eventos',
+      portions: 25
+    })).toEqual({
+      isApproximate: false,
+      fieldLabel: 'Cantidad',
+      valueLabel: '25 unidades',
+      shortLabel: '25 unidades'
+    })
+
+    expect(formatProductQuantity({
+      name: 'Galletas Chocochip Estilo Taller (Caja x12)',
+      category_id: 'postres-individuales',
+      portions: 12
+    })).toEqual({
+      isApproximate: false,
+      fieldLabel: 'Cantidad',
+      valueLabel: '12 unidades',
+      shortLabel: '12 unidades'
+    })
+
+    expect(formatProductQuantity({
+      name: 'Rol de Canela Artesanal (Unidad)',
+      category_id: 'postres-individuales',
+      portions: 1
+    })).toEqual({
+      isApproximate: false,
+      fieldLabel: 'Cantidad',
+      valueLabel: '1 unidad',
+      shortLabel: '1 unidad'
+    })
+
+    expect(isApproximatePortionProduct({
+      name: 'Mini Pai de Manzana (Caja x12)',
+      category_id: 'tortas-y-pies',
+      variant_label: 'Caja x12'
+    })).toBe(false)
+  })
+
+  it('mantiene porciones aprox. para kekes, tortas y tartas grandes', () => {
+    expect(formatProductQuantity({
+      name: 'Pai de Manzana Familiar (Molde 24 cm)',
+      category_id: 'tortas-y-pies',
+      portions: 8
+    })).toEqual({
+      isApproximate: true,
+      fieldLabel: 'Porciones',
+      valueLabel: '8 porciones aprox.',
+      shortLabel: '8 aprox.'
+    })
+
+    expect(formatProductQuantity({
+      name: 'Keke de Naranja Artesanal',
+      category_id: null,
+      portions: 10
+    })).toEqual({
+      isApproximate: true,
+      fieldLabel: 'Porciones',
+      valueLabel: '10 porciones aprox.',
+      shortLabel: '10 aprox.'
+    })
   })
 })

@@ -60,6 +60,7 @@ Alimenta el cerebro financiero de escandallos ([[formulas-costeo]]).
 * [[GET-api-raw-materials|GET /api/raw-materials]] — 🔒 Inventario de insumos con costo unitario en gramos/ml.
 * [[POST-api-raw-materials|POST /api/raw-materials]] — 🔒 Registro de compras por volumen (sacos, litros, cajas).
 * [[PUT-api-raw-materials-id|PUT /api/raw-materials/:id]] — 🔒 Ajustes de inventario y actualización de costos de compra.
+* [[POST-api-raw-materials-id-restock|POST /api/raw-materials/:id/restock]] — Reposición aditiva de stock (`+ Compra`) con compensación de saldo negativo y registro en Kárdex (Solo Admin).
 * [[DELETE-api-raw-materials-id|DELETE /api/raw-materials/:id]] — 🔒 Baja de materias primas.
 
 ---

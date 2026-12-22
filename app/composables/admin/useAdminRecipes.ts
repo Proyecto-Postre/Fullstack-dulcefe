@@ -27,10 +27,23 @@ export function calculateSuggestedPrice(totalCost: number, targetMarginPercent: 
   return Number((totalCost / (1 - marginDecimal)).toFixed(2))
 }
 
-export function useAdminRecipes(activeProduct: Ref<ProductRow | null | undefined>) {
+export function useAdminRecipes(
+  activeProduct: Ref<ProductRow | null | undefined>,
+  costingDefaults?: Ref<{
+    targetMarginPercent?: number
+    packaging?: number
+    utilities?: number
+    labor?: number
+  }>
+) {
   const recipeItems = ref<RecipeItem[]>([])
   const recipeTotalCost = ref<number>(0)
-  const additionalCosts = ref<AdditionalCosts>({ packaging: 0, utilities: 0, labor: 0 })
+  const defaultCif = () => ({
+    packaging: Number(costingDefaults?.value?.packaging ?? 0),
+    utilities: Number(costingDefaults?.value?.utilities ?? 0),
+    labor: Number(costingDefaults?.value?.labor ?? 0)
+  })
+  const additionalCosts = ref<AdditionalCosts>(defaultCif())
   const newRecipeItem = ref<NewRecipeItemInput>({ raw_material_id: '', quantity_used: '' })
   
   const isSubmittingRecipe = ref<boolean>(false)
@@ -55,13 +68,14 @@ export function useAdminRecipes(activeProduct: Ref<ProductRow | null | undefined
   })
 
   const suggestedPrice = computed<number>(() => {
-    return calculateSuggestedPrice(computedTotalCost.value, 30)
+    const targetMargin = Number(costingDefaults?.value?.targetMarginPercent ?? 30)
+    return calculateSuggestedPrice(computedTotalCost.value, targetMargin)
   })
 
   function resetRecipeState(): void {
     recipeItems.value = []
     recipeTotalCost.value = 0
-    additionalCosts.value = { packaging: 0, utilities: 0, labor: 0 }
+    additionalCosts.value = defaultCif()
     publishData.value = { price: 0 }
     recipeErrorMessage.value = ''
   }
@@ -74,7 +88,15 @@ export function useAdminRecipes(activeProduct: Ref<ProductRow | null | undefined
 
     pendingRecipe.value = true
     recipeErrorMessage.value = ''
-    additionalCosts.value = { packaging: 0, utilities: 0, labor: 0 }
+    const baseCif = defaultCif()
+    const savedUtilities = activeProduct.value.utilities_cost
+    const savedLaborMins = activeProduct.value.labor_minutes
+    const savedLaborRate = activeProduct.value.labor_rate_per_minute ?? 0.15
+    additionalCosts.value = {
+      packaging: baseCif.packaging,
+      utilities: savedUtilities != null ? Number(savedUtilities) : baseCif.utilities,
+      labor: savedLaborMins != null ? Number((Number(savedLaborMins) * Number(savedLaborRate)).toFixed(2)) : baseCif.labor
+    }
 
     try {
       const res = await $fetch<RecipeApiResponse>(`/api/recipes/${activeProduct.value.id}`)
@@ -157,7 +179,11 @@ export function useAdminRecipes(activeProduct: Ref<ProductRow | null | undefined
     }, 1000)
   }
 
-  async function publishProduct(): Promise<boolean> {
+  async function publishProduct(cifOverride?: {
+    utilities_cost?: number
+    labor_minutes?: number
+    labor_rate_per_minute?: number
+  }): Promise<boolean> {
     if (!activeProduct.value?.id) return false
     isPublishing.value = true
 
@@ -167,7 +193,8 @@ export function useAdminRecipes(activeProduct: Ref<ProductRow | null | undefined
         body: {
           name: activeProduct.value.name,
           price: Number(publishData.value.price),
-          image_url: activeProduct.value.image_url
+          image_url: activeProduct.value.image_url,
+          ...(cifOverride || {})
         }
       })
       return !!res.success

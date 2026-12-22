@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import { useStoreSettings } from '~/composables/useStoreSettings'
 
 const config = useRuntimeConfig()
 const route = useRoute()
+const { settings: storeSettings } = useStoreSettings()
 
 // Ocultar el enlace a FAQ si el usuario ya se encuentra en la pantalla de preguntas frecuentes
 const isFaqPage = computed(() => {
@@ -11,7 +13,8 @@ const isFaqPage = computed(() => {
 })
 
 const formattedWhatsApp = computed(() => {
-  const digits = String(config.public?.whatsappNumber || '51998265700').replace(/\D/g, '')
+  const rawPhone = storeSettings.value.store.whatsapp_number || String(config.public?.whatsappNumber || '51998265700')
+  const digits = rawPhone.replace(/\D/g, '')
   if (digits.startsWith('51') && digits.length === 11) {
     return `+51 ${digits.slice(2, 5)} ${digits.slice(5, 8)} ${digits.slice(8)}`
   }
@@ -22,8 +25,10 @@ const formattedWhatsApp = computed(() => {
 })
 
 const whatsappCleanUrl = computed(() => {
-  const digits = String(config.public?.whatsappNumber || '51998265700').replace(/\D/g, '')
-  return `https://wa.me/${digits}?text=${encodeURIComponent('¡Hola Dulce Fe! Deseo realizar una consulta.')}`
+  const rawPhone = storeSettings.value.store.whatsapp_number || String(config.public?.whatsappNumber || '51998265700')
+  const digits = rawPhone.replace(/\D/g, '')
+  const greeting = storeSettings.value.store.whatsapp_default_greeting || '¡Hola Dulce Fe! Deseo realizar una consulta.'
+  return `https://wa.me/${digits}?text=${encodeURIComponent(greeting)}`
 })
 </script>
 
@@ -52,6 +57,43 @@ const whatsappCleanUrl = computed(() => {
         >
           <span>Preguntas Frecuentes</span>
         </NuxtLink>
+
+        <!-- Redes Sociales Dinámicas -->
+        <div
+          v-if="storeSettings.store.instagram_url || storeSettings.store.tiktok_url || storeSettings.store.facebook_url"
+          class="hidden sm:flex items-center gap-2"
+        >
+          <a
+            v-if="storeSettings.store.instagram_url"
+            :href="storeSettings.store.instagram_url"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Instagram"
+            class="w-7 h-7 rounded-full bg-brand-cream/10 hover:bg-brand-cream/20 flex items-center justify-center text-brand-cream/85 hover:text-white transition"
+          >
+            <Icon name="lucide:instagram" class="w-3.5 h-3.5" />
+          </a>
+          <a
+            v-if="storeSettings.store.tiktok_url"
+            :href="storeSettings.store.tiktok_url"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="TikTok"
+            class="w-7 h-7 rounded-full bg-brand-cream/10 hover:bg-brand-cream/20 flex items-center justify-center text-brand-cream/85 hover:text-white transition"
+          >
+            <Icon name="lucide:music-2" class="w-3.5 h-3.5" />
+          </a>
+          <a
+            v-if="storeSettings.store.facebook_url"
+            :href="storeSettings.store.facebook_url"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Facebook"
+            class="w-7 h-7 rounded-full bg-brand-cream/10 hover:bg-brand-cream/20 flex items-center justify-center text-brand-cream/85 hover:text-white transition"
+          >
+            <Icon name="lucide:facebook" class="w-3.5 h-3.5" />
+          </a>
+        </div>
 
         <!-- Botón de WhatsApp Integrado -->
         <a 

@@ -36,8 +36,9 @@ export function formatPEN(cents: number): string {
 }
 
 /**
- * Calcula los puntos de fidelidad otorgados: 1 punto por cada Sol entero completado.
+ * Calcula los puntos de fidelidad otorgados según el factor configurado (por defecto 1 punto por cada Sol entero).
  */
-export function calculateLoyaltyPoints(totalCents: number): number {
-  return Math.floor(totalCents / 100)
+export function calculateLoyaltyPoints(totalCents: number, pointsPerSol: number = 1): number {
+  if (!Number.isFinite(pointsPerSol) || pointsPerSol <= 0) return 0
+  return Math.floor((totalCents / 100) * pointsPerSol)
 }

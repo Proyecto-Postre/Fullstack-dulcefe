@@ -129,8 +129,8 @@ function clearAllFilters(): void {
   isSearchFocused.value = false;
 }
 
-function selectSuggestion(item: ProductRow): void {
-  searchQuery.value = item.name || "";
+function selectSuggestion(item: AdminProductGroup): void {
+  searchQuery.value = item.displayName || item.primaryProduct.name || "";
   isSearchFocused.value = false;
 }
 
@@ -292,9 +292,9 @@ const filteredGroups = computed<AdminProductGroup[]>(() => {
   });
 });
 
-const searchSuggestions = computed<ProductRow[]>(() => {
+const searchSuggestions = computed<AdminProductGroup[]>(() => {
   if (!searchQuery.value.trim()) return [];
-  return filteredProducts.value.slice(0, 5);
+  return filteredGroups.value.slice(0, 5);
 });
 
 // Paginación adaptativa según altura de pantalla (itemsPerPage = 7 base)
@@ -561,22 +561,22 @@ async function toggleProductFlag(item: ProductRow, field: "is_available" | "is_v
               }}
             </span>
           </div>
-          <p class="text-xs text-[#4A5D23]/70 font-medium mt-0.5">Gestiona los postres, presentaciones y visibilidad pública</p>
+          <p class="hidden sm:block text-xs text-[#4A5D23]/70 font-medium mt-0.5">Gestiona los postres, presentaciones y visibilidad pública</p>
         </div>
 
         <!-- Barra de herramientas compacta: Búsqueda focalizada + Botón Nuevo Producto -->
-        <div class="flex items-center gap-2.5 sm:gap-3 w-full xl:w-auto">
+        <div class="flex items-center gap-2 sm:gap-3 w-full xl:w-auto">
           <!-- Search Bar with Suggestions -->
           <div class="relative flex-1 sm:w-64 md:w-72 xl:w-80 min-w-0">
             <div class="relative">
-              <Icon name="lucide:search" class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#4A5D23]/40" />
+              <Icon name="lucide:search" class="w-4 h-4 absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 text-[#4A5D23]/40" />
               <input 
                 v-model="searchQuery"
                 @focus="isSearchFocused = true"
                 @blur="handleSearchBlur"
                 type="text" 
                 placeholder="Buscar productos o postres..."
-                class="w-full pl-10 pr-10 py-2.5 bg-[#F4F1E1]/40 hover:bg-[#F4F1E1]/70 focus:bg-white border border-[#4A5D23]/15 rounded-xl text-xs font-bold text-[#2A321B] placeholder:text-[#4A5D23]/40 focus:outline-none focus:border-[#4A5D23] focus:ring-2 focus:ring-[#4A5D23]/15 transition-all shadow-xs"
+                class="w-full pl-9 sm:pl-10 pr-8 sm:pr-10 py-2.5 bg-[#F4F1E1]/40 hover:bg-[#F4F1E1]/70 focus:bg-white border border-[#4A5D23]/15 rounded-xl text-xs font-bold text-[#2A321B] placeholder:text-[#4A5D23]/40 focus:outline-none focus:border-[#4A5D23] focus:ring-2 focus:ring-[#4A5D23]/15 transition-all shadow-xs"
               />
               <Transition name="fade">
                 <button 
@@ -599,13 +599,19 @@ async function toggleProductFlag(item: ProductRow, field: "is_available" | "is_v
               >
                 <button
                   v-for="sugg in searchSuggestions"
-                  :key="sugg.id"
+                  :key="sugg.key"
                   @mousedown.prevent="selectSuggestion(sugg)"
                   type="button"
                   class="w-full text-left px-4 py-2 text-xs font-bold text-[#2A321B] hover:bg-[#F4F1E1]/40 flex items-center justify-between cursor-pointer"
                 >
-                  <span class="truncate pr-2">{{ sugg.name }}</span>
-                  <span class="text-[10px] text-[#4A5D23]/60 shrink-0">S/ {{ Number(sugg.price).toFixed(2) }}</span>
+                  <span class="truncate pr-2">{{ sugg.displayName }}</span>
+                  <span class="text-[10px] text-[#4A5D23]/60 shrink-0">
+                    {{
+                      sugg.isGroup
+                        ? `${sugg.variants.length} pres. · Desde S/ ${Number(sugg.primaryProduct.price).toFixed(2)}`
+                        : `S/ ${Number(sugg.primaryProduct.price).toFixed(2)}`
+                    }}
+                  </span>
                 </button>
               </div>
             </Transition>
@@ -614,10 +620,12 @@ async function toggleProductFlag(item: ProductRow, field: "is_available" | "is_v
           <button
             @click="openNewProductModal"
             type="button"
-            class="inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-[#4A5D23] text-white text-xs font-bold hover:bg-[#3C4A1C] transition-all shadow-sm active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
+            aria-label="Nuevo Producto"
+            class="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2.5 rounded-xl bg-[#4A5D23] text-white text-xs font-bold hover:bg-[#3C4A1C] transition-all shadow-sm active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
           >
             <Icon name="lucide:plus" class="w-4 h-4" />
-            <span>Nuevo Producto</span>
+            <span class="sm:hidden">Nuevo</span>
+            <span class="hidden sm:inline">Nuevo Producto</span>
           </button>
         </div>
       </div>
@@ -745,7 +753,7 @@ async function toggleProductFlag(item: ProductRow, field: "is_available" | "is_v
                   </div>
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5 flex-wrap">
-                      <h4 class="font-bold text-sm text-[#2A321B] truncate leading-snug">{{ group.primaryProduct.name }}</h4>
+                      <h4 class="font-bold text-sm text-[#2A321B] break-words leading-snug">{{ group.primaryProduct.name }}</h4>
                       <span 
                         v-if="group.primaryProduct.is_featured" 
                         class="inline-flex items-center gap-1 text-[9px] font-bold text-amber-800 bg-amber-50 border border-amber-300/80 px-1.5 py-0.2 rounded-md shrink-0 shadow-2xs"
@@ -854,30 +862,18 @@ async function toggleProductFlag(item: ProductRow, field: "is_available" | "is_v
                   </div>
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5 flex-wrap">
-                      <h4 class="font-bold text-sm text-[#2A321B] truncate leading-snug">{{ group.displayName }}</h4>
+                      <h4 class="font-bold text-sm text-[#2A321B] break-words leading-snug">{{ group.displayName }}</h4>
                       <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#4A5D23]/10 text-[#4A5D23] border border-[#4A5D23]/15 shrink-0">
                         {{ group.variants.length }} pres.
                       </span>
                     </div>
-                    <p class="text-[11px] text-[#4A5D23]/70 mt-0.5 truncate">
-                      {{ getCategoryLabel(group.categoryId) }} · {{ group.variants.map(v => v.label).join(" · ") }}
+                    <p class="text-[11px] text-[#4A5D23]/70 mt-0.5">
+                      {{ getCategoryLabel(group.categoryId) }}
                     </p>
                   </div>
                 </div>
 
                 <div class="flex items-center gap-2 shrink-0">
-                  <div class="text-right">
-                    <span class="block font-black text-xs text-[#2A321B] font-inter">{{ formatGroupPriceRange(group) }}</span>
-                    <span
-                      :title="getGroupCapacityBadge(group).title"
-                      :class="[
-                        'inline-block mt-0.5 px-2 py-0.2 rounded-full text-[10px] font-bold border',
-                        getGroupCapacityBadge(group).badgeClass
-                      ]"
-                    >
-                      {{ getGroupCapacityBadge(group).label }}
-                    </span>
-                  </div>
                   <Icon
                     name="lucide:chevron-down"
                     :class="['w-4 h-4 text-[#4A5D23] transition-transform duration-200', isGroupExpanded(group.key) ? 'rotate-180' : '']"

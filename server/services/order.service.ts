@@ -3,6 +3,7 @@ import { createError, getHeader, getRequestIP, setResponseHeader } from 'h3'
 import { serverSupabaseUser } from '#supabase/server'
 import { getAdminSupabaseClient } from '../utils/server-supabase'
 import { validateCheckoutProducts } from '../utils/checkout-product-guard'
+import { evaluateInventoryDeduction, type InventoryShortageWarning } from '../utils/inventory-deduction'
 import crypto from 'node:crypto'
 import type { Database } from '~/types/database.types'
 import type { CheckoutBodyDTO } from '../utils/schemas/checkout'
@@ -15,6 +16,8 @@ import { WebhookService } from './webhook.service'
 import { EmailNotificationService } from './email-notification.service'
 import { notifyOrderUpdated } from '../utils/order-events'
 import { getCanonicalSiteUrl } from '../utils/environment'
+import { validateCheckoutAgainstSettings } from '../utils/checkout-settings-guard'
+import { SettingsService } from './settings.service'
 import type { OrderCostSnapshot, CostSnapshotItem, CostSnapshotIngredient } from '~/types/cost-snapshot'
 
 export interface OrderResponseItem {
@@ -297,6 +300,61 @@ export class OrderService {
 
       const { productMap } = validation
 
+      // 5.1 Reglas comerciales configurables (tienda, modalidad, pagos, límites, calendario)
+      const storeSettings = await SettingsService.getFullSettingsServer(event)
+      let preSubtotalCents = 0
+      for (const item of dto.items) {
+        const p = productMap.get(item.product_id)
+        if (p) preSubtotalCents += solesToCents(p.price) * item.quantity
+      }
+
+      let dailyOrdersCount = 0
+      if (dto.delivery_date && storeSettings.delivery.max_daily_orders > 0) {
+        const { count } = await supabase
+          .from('orders')
+          .select('id', { count: 'exact', head: true })
+          .eq('delivery_date', dto.delivery_date)
+          .neq('status', 'cancelled')
+        dailyOrdersCount = count || 0
+      }
+
+      const settingsCheck = validateCheckoutAgainstSettings(dto, storeSettings, preSubtotalCents, dailyOrdersCount)
+      if (!settingsCheck.ok) {
+        throw createError({
+          statusCode: settingsCheck.error.statusCode,
+          statusMessage: settingsCheck.error.code,
+          data: {
+            error: {
+              code: settingsCheck.error.code,
+              message: settingsCheck.error.message,
+              request_id: requestId
+            }
+          }
+        })
+      }
+      const shippingFeeCents = settingsCheck.shippingFeeCents
+
+      if (storeSettings.commerce.auto_disable_without_materials) {
+        const { BatchRecipeService } = await import('./batch-recipe.service')
+        const capacity = await BatchRecipeService.computeCatalogCapacityInternal(event)
+        for (const item of dto.items) {
+          const cap = capacity.data[item.product_id]
+          if (cap && cap.status === 'out_of_materials') {
+            const pName = productMap.get(item.product_id)?.name || `#${item.product_id}`
+            throw createError({
+              statusCode: 422,
+              statusMessage: 'PRODUCT_UNAVAILABLE',
+              data: {
+                error: {
+                  code: 'PRODUCT_UNAVAILABLE',
+                  message: `El producto "${pName}" no está disponible por falta de insumos.`,
+                  request_id: requestId
+                }
+              }
+            })
+          }
+        }
+      }
       // 6. Aritmética monetaria exacta en céntimos (cero flotantes)
       let orderTotalCents = 0
       const orderItemsToInsert: {
@@ -336,6 +394,7 @@ export class OrderService {
         })
       }
 
+      orderTotalCents += shippingFeeCents
       const totalAmountString = centsToSoles(orderTotalCents)
       const trackingToken = generateOrderTrackingToken(crypto.randomUUID(), now.toISOString())
 
@@ -348,10 +407,11 @@ export class OrderService {
       // Resolver horario efectivo: si viene delivery_slot y delivery_time vacio, asignar descripcion amigable
       let effectiveDeliveryTime = dto.delivery_time || null
       if (!effectiveDeliveryTime && dto.delivery_slot) {
-        if (dto.delivery_slot === 'morning') effectiveDeliveryTime = '08:00 - 10:00'
-        else if (dto.delivery_slot === 'night') effectiveDeliveryTime = '19:00 - 22:00'
-        else if (dto.delivery_slot === 'special') effectiveDeliveryTime = 'Por coordinar'
+        effectiveDeliveryTime = storeSettings.delivery.slots[dto.delivery_slot]?.time_range || null
       }
+
+      const shippingNote = shippingFeeCents > 0 ? `Costo de envío incluido: S/ ${centsToSoles(shippingFeeCents)}` : null
+      const effectiveNotes = [dto.notes || null, shippingNote].filter(Boolean).join(' | ') || null
 
       // 7. Inserción de orden y detalle
       const { data: createdOrder, error: orderInsertError } = await supabase
@@ -368,7 +428,7 @@ export class OrderService {
           status: 'pending',
           delivery_date: dto.delivery_date || null,
           delivery_time: effectiveDeliveryTime,
-          notes: dto.notes || null,
+          notes: effectiveNotes,
           tracking_token: trackingToken,
           payment_method: dto.payment_method || 'cash',
           payment_reference: dto.payment_reference || null,
@@ -463,7 +523,7 @@ export class OrderService {
 
       // 10. Despachar webhook asíncrono a n8n (ADR-006 / D6)
       const fullTrackingUrl = `${getCanonicalSiteUrl()}/pedido/${trackingToken}`
-      WebhookService.dispatch(
+      if (storeSettings.operations.notify_webhook_enabled) WebhookService.dispatch(
         'order.created',
         {
           order_id: responseOrder.id,
@@ -478,7 +538,7 @@ export class OrderService {
       ).catch(() => {})
 
       // 11. Despachar notificación de correo al administrador (tolerante a fallos)
-      EmailNotificationService.sendNewOrderNotification({
+      if (storeSettings.operations.notify_email_enabled) EmailNotificationService.sendNewOrderNotification({
         orderId: responseOrder.id,
         trackingToken: trackingToken,
         customerName: responseOrder.customer_name,
@@ -497,7 +557,7 @@ export class OrderService {
           quantity: it.quantity,
           price_at_time: it.price_at_time
         }))
-      }).catch(() => {})
+      }, storeSettings.operations.admin_notification_email).catch(() => {})
 
       return {
         request_id: requestId,
@@ -613,6 +673,7 @@ export class OrderService {
 
     let inventoryProcessed = order.inventory_processed ?? false
     let pointsAwarded = order.points_awarded ?? false
+    let inventoryWarnings: InventoryShortageWarning[] = []
 
     // 3. Transición a 'processing': Quiebre y descuento de insumos
     if (newStatus === 'processing' && !inventoryProcessed) {
@@ -727,58 +788,55 @@ export class OrderService {
               })
             }
 
-            // Verificar suficiencia de stock (Quiebre)
-            for (const mat of materials) {
-              const needed = neededMap.get(mat.id) || 0
-              const currentStock = Number(mat.stock)
-              if (currentStock < needed) {
-                throw createError({
-                  statusCode: 409,
-                  statusMessage: 'INSUFFICIENT_STOCK',
-                  data: {
-                    error: {
-                      code: 'INSUFFICIENT_STOCK',
-                      message: `Stock insuficiente del insumo '${mat.name}'. Disponible: ${currentStock} ${mat.unit}, Requerido: ${needed} ${mat.unit}.`,
-                      request_id: requestId,
-                      details: {
-                        material_id: mat.id,
-                        name: mat.name,
-                        have: currentStock,
-                        need: needed,
-                        unit: mat.unit
-                      }
+            // Evaluar suficiencia de stock según configuración (estricto vs. saldo negativo permitido)
+            const opsSettings = (await SettingsService.getFullSettingsServer(event)).operations
+            const strictInventory = Boolean(opsSettings.strict_inventory_deduction)
+            const evalResult = evaluateInventoryDeduction(materials, neededMap, strictInventory)
+
+            if (!evalResult.ok) {
+              const s = evalResult.blockingShortage
+              throw createError({
+                statusCode: 409,
+                statusMessage: 'INSUFFICIENT_STOCK',
+                data: {
+                  error: {
+                    code: 'INSUFFICIENT_STOCK',
+                    message: `Stock insuficiente del insumo '${s.name}'. Disponible: ${s.have} ${s.unit}, Requerido: ${s.need} ${s.unit}.`,
+                    request_id: requestId,
+                    details: {
+                      material_id: s.material_id,
+                      name: s.name,
+                      have: s.have,
+                      need: s.need,
+                      unit: s.unit
                     }
                   }
-                })
-              }
+                }
+              })
             }
 
-            // Descontar insumos y registrar en el libro de inventario
-            for (const mat of materials) {
-              const needed = neededMap.get(mat.id) || 0
-              const stockBefore = Number(mat.stock)
-              const stockAfter = stockBefore - needed
+            inventoryWarnings = evalResult.warnings
 
-              // Registrar en inventory_movements
+            // Descontar insumos y registrar en el libro de inventario (soporta saldo negativo en modo flexible)
+            for (const item of evalResult.deductions) {
               await supabase
                 .from('inventory_movements')
                 .insert({
-                  raw_material_id: mat.id,
+                  raw_material_id: item.material_id,
                   order_id: orderId,
                   type: 'order_consumption',
-                  quantity_delta: -needed,
-                  stock_before: stockBefore,
-                  stock_after: stockAfter,
+                  quantity_delta: -item.needed,
+                  stock_before: item.stock_before,
+                  stock_after: item.stock_after,
                   reason: `Consumo por orden ${orderId}`,
                   actor_id: adminUser.user.id,
                   request_id: requestId
                 })
 
-              // Actualizar stock oficial del insumo
               await supabase
                 .from('raw_materials')
-                .update({ stock: stockAfter })
-                .eq('id', mat.id)
+                .update({ stock: item.stock_after })
+                .eq('id', item.material_id)
             }
 
             inventoryProcessed = true
@@ -804,8 +862,11 @@ export class OrderService {
 
     // 5. Transición a 'completed': Otorgamiento de puntos de lealtad
     if (newStatus === 'completed' && !pointsAwarded && order.profile_id) {
+      const loyaltyCfg = (await SettingsService.getFullSettingsServer(event)).operations
       const orderTotalCents = solesToCents(order.total_amount ?? 0)
-      const pointsToAward = calculateLoyaltyPoints(orderTotalCents)
+      const pointsToAward = loyaltyCfg.loyalty_enabled
+        ? calculateLoyaltyPoints(orderTotalCents, loyaltyCfg.loyalty_points_per_sol)
+        : 0
 
       if (pointsToAward > 0) {
         const { data: profile } = await supabase
@@ -890,6 +951,7 @@ export class OrderService {
       from: oldStatus,
       to: newStatus,
       inventory_processed: inventoryProcessed,
+      inventory_warnings: inventoryWarnings,
       points_awarded: pointsAwarded
     }
   }

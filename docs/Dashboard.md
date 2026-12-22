@@ -2,12 +2,12 @@
 tipo: dashboard
 proyecto: Dulce Fe Fullstack
 stack: Nuxt 4, Vue 3.5, TypeScript, Tailwind CSS, Supabase, ExcelJS, n8n, Vitest, Playwright
-ultima_actualizacion: 2026-12-15
+ultima_actualizacion: 2026-12-21
 ---
 
 # 🍰 Dulce Fe — Centro de Comando
 
-> **Estado:** 🟢 Fases 0–8 Completadas | 🟢 320/320 Tests Pasando (100% Green) | 🌟 **Certificación Integral 10/10 Enterprise**
+> **Estado:** 🟢 Fases 0–8 Completadas | 🟢 341/341 Tests Pasando (100% Green) | 🌟 **Certificación Integral 10/10 Enterprise**
 > **Vista Gráfica:** Presiona `Ctrl + G` en Obsidian para el mapa global.
 
 ---
@@ -69,13 +69,14 @@ flowchart TD
 * [[logica-negocio-pedidos]] — Ciclo de vida de órdenes, estados de cocina KDS y alertas n8n.
 * [[formulas-costeo]] — Algoritmos de costeo en gramos/ml, CIF, mano de obra y margen.
 * [[plan-tandas-porcionamiento-recetas]] — Plan Maestro de Tandas (Batch Recipes), Rendimientos (Yield), Descargo Rápido de Piezas y Vitrina A Pedido.
+* [[estandarizacion-gramajes-rendimientos-mermas]] — Tablas maestras de gramajes por unidad, rendimientos netos con merma y checklist de calibración para lanzamiento.
 
 ### 📁 02 - Backend & Datos
 * [[api-endpoints]] — **Catálogo Maestro de Endpoints API** (50 fichas técnicas individuales en `endpoints/` + 10 alias delegados en `/api/admin/*`, cubriendo las 60 rutas de `server/api/`):
   * **Productos:** [[GET-api-products]], [[POST-api-products]], [[GET-api-products-id]], [[PUT-api-products-id]], [[DELETE-api-products-id]], [[POST-api-products-upload]].
   * **Categorías:** [[GET-api-categories]], [[GET-api-admin-categories]], [[POST-api-admin-categories]], [[PUT-api-admin-categories-id]], [[DELETE-api-admin-categories-id]].
   * **Autenticación & Perfil:** [[GET-api-auth-profile]], [[GET-api-profile-orders]].
-  * **Materias Primas:** [[GET-api-raw-materials]], [[POST-api-raw-materials]], [[PUT-api-raw-materials-id]], [[DELETE-api-raw-materials-id]].
+  * **Materias Primas:** [[GET-api-raw-materials]], [[POST-api-raw-materials]], [[PUT-api-raw-materials-id]], [[POST-api-raw-materials-id-restock]], [[DELETE-api-raw-materials-id]].
   * **Recetas & Excel:** [[GET-api-recipes-productId]], [[POST-api-recipes]], [[DELETE-api-recipes-id]], [[GET-api-recipes-export]].
   * **Carrito (Desactivado 410):** [[GET-api-cart]], [[POST-api-cart]], [[DELETE-api-cart-productId]].
   * **Checkout & Pagos:** [[POST-api-checkout]], [[POST-api-checkout-upload-receipt]].
@@ -84,7 +85,7 @@ flowchart TD
   * **Tandas Maestras, Porcionamiento & Vitrina (Fases 7–8):** [[GET-api-admin-batch-recipes]], [[POST-api-admin-batch-recipes]], [[GET-api-admin-batch-recipes-id]], [[PUT-api-admin-batch-recipes-id]], [[DELETE-api-admin-batch-recipes-id]], [[POST-api-admin-batch-recipes-quick-deduction]], [[POST-api-admin-product-recipes-mapping]], [[GET-api-admin-product-recipes-productId-composition]], [[GET-api-admin-dashboard-at-risk-products]], [[GET-api-admin-products-production-capacity]].
   * **Auditoría, Kárdex & Trazabilidad (Fase 8):** [[GET-api-admin-audit-kardex]], [[GET-api-admin-audit-events]], [[GET-api-admin-audit-waste]], [[GET-api-admin-audit-financial]].
 * [[esquema-base-datos]] — Esquema relacional oficial, tablas `products`, `categories`, `orders`, `order_items`, `profiles`, `addresses`, `inventory_movements`, `raw_materials`, `recipe_items`, `base_recipes`, `base_recipe_items`, `recipe_yields`, `product_recipe_mappings`, `product_packaging_items`, `piece_waste_logs` y RLS.
-* [[sql/README]] — Gobernanza de base de datos y catálogo de 23 migraciones oficiales en `supabase/migrations/`.
+* [[sql/README]] — Gobernanza de base de datos y catálogo de 25 migraciones oficiales en `supabase/migrations/`.
 
 ### 📁 03 - Arquitectura & UI
 * [[architecture-refactor-plan]] — Diagnóstico arquitectónico y plan de refactorización.
@@ -158,6 +159,7 @@ flowchart TD
   * [[modulo-auditoria-kardex-informe-ejecucion]] — Módulo Administrativo de Auditoría, Kárdex de Insumos, Bitácora de Eventos y Exportación Excel (303 Tests Passing).
   * [[mejora-vistas-menu-y-variantes-presentacion-informe]] — Rediseño de Vistas de Menú, Agrupación de Variantes de Presentación (Migración #20) y Catálogo Fotográfico en Storage (306 Tests Passing).
   * [[modelo-a-pedido-capacidad-insumos-y-blindaje-checkout-informe]] — Modelo 100% a Pedido (Migraciones #22 y #23), Motor de Capacidad por Insumos, Acordeón/Modal Admin, CustomSelect con Teleport y Blindaje de Checkout/Carrito (320 Tests Passing).
+  * [[escandallo-base-y-inventario-flexible-informe]] — Escandallo Base calibrado en `dulcefe-dev` (36 tandas maestras, 57 insumos, 50 rendimientos, 75 productos mapeados), Inventario Flexible ERP Opción 2, insumos porcionados en UI y persistencia de CIF por producto (Migración #25).
 
 ### 📁 05 - Operaciones & Resiliencia
 * [[playbook-operaciones]] — Variables por entorno, rotación de claves, runbook de restore V44, Vercel Git-Ops y telemetría de alertas.

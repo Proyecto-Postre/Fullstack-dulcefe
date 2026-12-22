@@ -1,8 +1,9 @@
 import type { H3Event } from 'h3'
 import { createError } from 'h3'
 import { requireAdmin } from '../utils/require-admin'
+import { SettingsService } from './settings.service'
 import { getAdminSupabaseClient } from '../utils/server-supabase'
-import { computeProductCapacity, type MaterialRequirement, type ProductCapacityResult } from '../utils/production-capacity'
+import { computeProductCapacity, mergeMaterialRequirements, type MaterialRequirement, type ProductCapacityResult } from '../utils/production-capacity'
 import { solesToCents, centsToSoles } from '../utils/money'
 import type {
   BaseRecipeInput,
@@ -11,7 +12,9 @@ import type {
   RecipeYieldDetail,
   ProductRecipeMappingInput,
   ProductPackagingItemInput,
+  ProductBatchMappingItem,
   ProductBatchComposition,
+  ProratedIngredientItem,
   QuickPieceDeductionInput,
   QuickPieceDeductionResult
 } from '../../app/types/batch-recipe'
@@ -311,8 +314,8 @@ export class BatchRecipeService {
     await requireAdmin(event)
     const supabase = await getAdminSupabaseClient(event)
 
-    // 1. Consultar mapeo de tanda
-    const { data: mappingData } = await supabase
+    // 1. Consultar todos los mapeos de tandas (soporta Composición Multi-Tanda)
+    const { data: mappingRows } = await supabase
       .from('product_recipe_mappings')
       .select(`
         id,
@@ -326,7 +329,7 @@ export class BatchRecipeService {
         )
       `)
       .eq('product_id', productId)
-      .maybeSingle()
+      .order('id', { ascending: true })
 
     // 2. Consultar empaques directos
     const { data: packagingData } = await supabase
@@ -339,10 +342,24 @@ export class BatchRecipeService {
       `)
       .eq('product_id', productId)
 
-    let mappingResult: ProductBatchComposition['mapping'] = null
-    let doughCost = 0
+    const mappingsResult: ProductBatchMappingItem[] = []
+    let doughTotalCost = 0
+    const batchCache = new Map<number, BaseRecipeDetail>()
+    const proratedMap = new Map<
+      number,
+      {
+        raw_material_id: number
+        material_name: string
+        unit: string
+        quantity_used: number
+        cost_per_unit: number
+        total_cost: number
+        sources: Set<string>
+      }
+    >()
 
-    if (mappingData && mappingData.recipe_yields) {
+    for (const mappingData of mappingRows || []) {
+      if (!mappingData.recipe_yields) continue
       const yld = mappingData.recipe_yields as {
         id: number
         size_name: string
@@ -350,29 +367,71 @@ export class BatchRecipeService {
         base_recipes: { id: number; name: string; labor_cost: number; utilities_cost: number } | null
       }
       const baseRec = yld.base_recipes
+      if (!baseRec?.id) continue
 
-      if (baseRec?.id) {
-        const fullBatch = await this.getBatchRecipeById(event, baseRec.id, requestId)
-        const matchedYield = fullBatch.yields.find((y) => y.id === yld.id)
-        const unitPieceCost = matchedYield ? matchedYield.unit_cost : 0
-        const unitsContained = Number(mappingData.units_contained) || 1
-        const portionFraction = matchedYield?.yield_units ? Number((unitsContained / matchedYield.yield_units).toFixed(4)) : 0
-        doughCost = Number((unitsContained * unitPieceCost).toFixed(2))
+      let fullBatch = batchCache.get(baseRec.id)
+      if (!fullBatch) {
+        fullBatch = await this.getBatchRecipeById(event, baseRec.id, requestId)
+        batchCache.set(baseRec.id, fullBatch)
+      }
 
-        mappingResult = {
-          id: mappingData.id,
-          recipe_yield_id: mappingData.recipe_yield_id,
-          size_name: yld.size_name,
-          yield_units: yld.yield_units,
-          units_contained: unitsContained,
-          unit_piece_cost: unitPieceCost,
-          base_recipe_id: baseRec.id,
-          base_recipe_name: baseRec.name,
-          portion_fraction: portionFraction,
-          dough_cost: doughCost
+      const matchedYield = fullBatch.yields.find((y) => y.id === yld.id)
+      const unitPieceCost = matchedYield ? matchedYield.unit_cost : 0
+      const unitsContained = Number(mappingData.units_contained) || 1
+      const exactFraction = matchedYield?.yield_units ? unitsContained / matchedYield.yield_units : 0
+      const portionFraction = Number(exactFraction.toFixed(4))
+      const rowDoughCost = Number((unitsContained * unitPieceCost).toFixed(2))
+
+      // Acumular insumos porcionados proporcionalmente a la fracción de tanda
+      for (const item of fullBatch.items) {
+        const proratedQty = item.quantity_used * exactFraction
+        const proratedCost = item.item_total_cost * exactFraction
+        const existing = proratedMap.get(item.raw_material_id)
+        if (existing) {
+          existing.quantity_used += proratedQty
+          existing.total_cost += proratedCost
+          existing.sources.add(baseRec.name)
+        } else {
+          proratedMap.set(item.raw_material_id, {
+            raw_material_id: item.raw_material_id,
+            material_name: item.material_name,
+            unit: item.unit,
+            quantity_used: proratedQty,
+            cost_per_unit: item.cost_per_unit,
+            total_cost: proratedCost,
+            sources: new Set([baseRec.name])
+          })
         }
       }
+
+      doughTotalCost = Number((doughTotalCost + rowDoughCost).toFixed(2))
+      mappingsResult.push({
+        id: mappingData.id,
+        recipe_yield_id: mappingData.recipe_yield_id,
+        size_name: yld.size_name,
+        yield_units: yld.yield_units,
+        units_contained: unitsContained,
+        unit_piece_cost: unitPieceCost,
+        base_recipe_id: baseRec.id,
+        base_recipe_name: baseRec.name,
+        portion_fraction: portionFraction,
+        dough_cost: rowDoughCost
+      })
     }
+
+    const proratedIngredients: ProratedIngredientItem[] = Array.from(proratedMap.values())
+      .map((entry) => ({
+        raw_material_id: entry.raw_material_id,
+        material_name: entry.material_name,
+        unit: entry.unit,
+        quantity_used: Number(entry.quantity_used.toFixed(2)),
+        cost_per_unit: entry.cost_per_unit,
+        total_cost: Number(entry.total_cost.toFixed(2)),
+        sources: Array.from(entry.sources)
+      }))
+      .sort((a, b) => a.material_name.localeCompare(b.material_name))
+
+    const mappingResult: ProductBatchMappingItem | null = mappingsResult[0] ?? null
 
     let packagingTotalCost = 0
     const packagingItems = (packagingData || []).map((pkg) => {
@@ -404,24 +463,28 @@ export class BatchRecipeService {
       }
     })
 
-    const totalProductCost = Number((doughCost + packagingTotalCost).toFixed(2))
+    const totalProductCost = Number((doughTotalCost + packagingTotalCost).toFixed(2))
 
     return {
       product_id: productId,
       mapping: mappingResult,
+      mappings: mappingsResult,
+      dough_total_cost: doughTotalCost,
+      prorated_ingredients: proratedIngredients,
       packaging_items: packagingItems,
       total_product_cost: totalProductCost
     }
   }
 
   /**
-   * Asigna o actualiza la porción de tanda y los empaques directos a un producto comercial.
+   * Asigna o actualiza una o varias porciones de tandas (Multi-Tanda) y los empaques directos a un producto comercial.
    */
   static async saveProductBatchMapping(
     event: H3Event,
     dto: {
       product_id: number
       mapping?: ProductRecipeMappingInput | null
+      mappings?: ProductRecipeMappingInput[]
       packaging_items?: ProductPackagingItemInput[]
     },
     requestId: string
@@ -434,21 +497,36 @@ export class BatchRecipeService {
       throw createError({ statusCode: 400, statusMessage: 'El ID del producto es obligatorio.' })
     }
 
-    // 1. Guardar o limpiar porción de tanda
+    // 1. Guardar o limpiar porciones de tandas (soporta array `mappings` o `mapping` individual por compatibilidad)
     await supabase.from('product_recipe_mappings').delete().eq('product_id', productId)
 
-    if (dto.mapping && dto.mapping.recipe_yield_id && dto.mapping.units_contained > 0) {
-      const { error: mapErr } = await supabase.from('product_recipe_mappings').insert({
+    const rawMappings: ProductRecipeMappingInput[] = Array.isArray(dto.mappings)
+      ? dto.mappings
+      : (dto.mapping ? [dto.mapping] : [])
+
+    // Deduplicar por recipe_yield_id acumulando piezas si se repitiera
+    const dedupMap = new Map<number, number>()
+    for (const m of rawMappings) {
+      const yId = Number(m?.recipe_yield_id)
+      const units = Number(m?.units_contained)
+      if (!yId || !Number.isFinite(units) || units <= 0) continue
+      dedupMap.set(yId, (dedupMap.get(yId) || 0) + Math.round(units))
+    }
+
+    if (dedupMap.size > 0) {
+      const rowsToInsert = Array.from(dedupMap.entries()).map(([recipe_yield_id, units_contained]) => ({
         product_id: productId,
-        recipe_yield_id: Number(dto.mapping.recipe_yield_id),
-        units_contained: Number(dto.mapping.units_contained)
-      })
+        recipe_yield_id,
+        units_contained
+      }))
+
+      const { error: mapErr } = await supabase.from('product_recipe_mappings').insert(rowsToInsert)
 
       if (mapErr) {
         throw createError({
           statusCode: 500,
           statusMessage: 'INTERNAL_ERROR',
-          data: { error: { code: 'INTERNAL_ERROR', message: `Error al guardar porción: ${mapErr.message}`, request_id: requestId } }
+          data: { error: { code: 'INTERNAL_ERROR', message: `Error al guardar porciones de tanda: ${mapErr.message}`, request_id: requestId } }
         })
       }
     }
@@ -597,8 +675,8 @@ export class BatchRecipeService {
     }
   }
 
-  static computeProductCapacity(requirements: MaterialRequirement[]): ProductCapacityResult {
-    return computeProductCapacity(requirements)
+  static computeProductCapacity(requirements: MaterialRequirement[], lowThreshold: number = 2): ProductCapacityResult {
+    return computeProductCapacity(requirements, lowThreshold)
   }
 
   /**
@@ -606,7 +684,15 @@ export class BatchRecipeService {
    */
   static async getProductsProductionCapacity(event: H3Event, _requestId?: string) {
     await requireAdmin(event)
+    return this.computeCatalogCapacityInternal(event)
+  }
+
+  /**
+   * Cálculo interno de capacidad sin verificación de rol (uso exclusivo en servidor, ej. catálogo público con modo estricto).
+   */
+  static async computeCatalogCapacityInternal(event: H3Event) {
     const supabase = await getAdminSupabaseClient(event)
+    const lowThreshold = (await SettingsService.getFullSettingsServer(event)).commerce.low_capacity_threshold_units
 
     const [
       { data: products },
@@ -652,9 +738,13 @@ export class BatchRecipeService {
 
     type MaterialRef = { id: number; name: string | null; unit: string | null; stock: number | null } | null
 
-    const mappingByProduct = new Map<number, typeof mappings extends Array<infer T> | null ? T : never>()
+    type MappingRow = typeof mappings extends Array<infer T> | null ? T : never
+    const mappingsByProduct = new Map<number, MappingRow[]>()
     for (const m of mappings || []) {
-      mappingByProduct.set(Number(m.product_id), m)
+      const pid = Number(m.product_id)
+      const list = mappingsByProduct.get(pid) || []
+      list.push(m)
+      mappingsByProduct.set(pid, list)
     }
 
     const packagingsByProduct = new Map<number, Array<{ quantity_used: number; raw_materials: MaterialRef }>>()
@@ -699,10 +789,11 @@ export class BatchRecipeService {
     }> = []
 
     for (const prod of products) {
-      const reqs: Array<{ material_name: string; unit: string; required: number; available: number }> = []
-      const mapping = mappingByProduct.get(prod.id)
+      const rawReqs: MaterialRequirement[] = []
+      const prodMappings = mappingsByProduct.get(prod.id) || []
 
-      if (mapping && mapping.recipe_yields) {
+      for (const mapping of prodMappings) {
+        if (!mapping.recipe_yields) continue
         const yld = mapping.recipe_yields as {
           yield_units: number
           base_recipes: {
@@ -719,7 +810,8 @@ export class BatchRecipeService {
         for (const it of batchItems) {
           const mat = it.raw_materials
           if (!mat) continue
-          reqs.push({
+          rawReqs.push({
+            material_id: mat.id,
             material_name: mat.name || 'Insumo',
             unit: mat.unit || 'g',
             required: Number((Number(it.quantity_used) * fraction).toFixed(4)),
@@ -732,7 +824,8 @@ export class BatchRecipeService {
       for (const pkg of prodPackagings) {
         const mat = pkg.raw_materials
         if (!mat) continue
-        reqs.push({
+        rawReqs.push({
+          material_id: mat.id,
           material_name: mat.name || 'Empaque',
           unit: mat.unit || 'und',
           required: Number(pkg.quantity_used),
@@ -740,12 +833,13 @@ export class BatchRecipeService {
         })
       }
 
-      if (!mapping && prodPackagings.length === 0) {
+      if (prodMappings.length === 0 && prodPackagings.length === 0) {
         const prodDirect = directByProduct.get(prod.id) || []
         for (const dr of prodDirect) {
           const mat = dr.raw_materials
           if (!mat) continue
-          reqs.push({
+          rawReqs.push({
+            material_id: mat.id,
             material_name: mat.name || 'Insumo directo',
             unit: mat.unit || 'g',
             required: Number(dr.quantity_used ?? 0),
@@ -754,7 +848,8 @@ export class BatchRecipeService {
         }
       }
 
-      const computed = this.computeProductCapacity(reqs)
+      const reqs = mergeMaterialRequirements(rawReqs)
+      const computed = this.computeProductCapacity(reqs, lowThreshold)
       const entry = {
         product_id: prod.id,
         ...computed
@@ -818,7 +913,7 @@ export class BatchRecipeService {
         purchase_price: Number(mat?.purchase_price ?? 0),
         purchase_quantity: purchaseQty,
         quantity_used: quantityUsed,
-        cost_per_unit: Number(centsToSoles(Math.round(costPerUnitCents))),
+        cost_per_unit: Number((costPerUnitCents / 100).toFixed(4)),
         item_total_cost: Number(centsToSoles(itemCostCents))
       }
     })
