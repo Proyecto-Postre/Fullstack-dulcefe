@@ -51,8 +51,17 @@ export function isNonProduction(): boolean {
  * Resuelve automáticamente URLs de Vercel (Preview o Production) y fallback local.
  */
 export function getCanonicalSiteUrl(): string {
-  if (process.env.NUXT_PUBLIC_SITE_URL && process.env.NUXT_PUBLIC_SITE_URL.trim() !== '') {
-    return process.env.NUXT_PUBLIC_SITE_URL.trim().replace(/\/+$/, '')
+  const configuredUrl = process.env.NUXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, '')
+  const isLocalUrl = Boolean(configuredUrl && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(configuredUrl))
+  const env = getAppEnvironment()
+  const isDeployedEnv = env === 'production' || env === 'preview'
+
+  if (configuredUrl && !(isDeployedEnv && isLocalUrl)) {
+    return configuredUrl
+  }
+
+  if (env === 'preview' && process.env.VERCEL_URL) {
+    return `https://${process.env.VERCEL_URL.trim().replace(/\/+$/, '')}`
   }
 
   if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
