@@ -1,4 +1,4 @@
-﻿import { describe, it, expect } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -48,6 +48,20 @@ describe('Form Accessibility & WCAG 2.1 AA Compliance (V43 / §10.9)', () => {
 
     // Foco visible
     expect(content).toContain('focus:ring-2')
+
+    // Tabs accesibles para alternar Login / Registro
+    expect(content).toContain('role="tablist"')
+    expect(content).toContain('role="tab"')
+    expect(content).toContain(':aria-selected=')
+
+    // Solo mostrar beneficios reales activos (sin prometer puntos aun sin pantalla)
+    expect(content.toLowerCase()).not.toContain('club dulce fe')
+    expect(content.toLowerCase()).not.toContain('acumula puntos')
+    expect(content.toLowerCase()).not.toContain('canjea puntos')
+
+    // Imagenes del login separadas en carpeta login/ del bucket product_images sin hardcodear URLs de entorno
+    expect(content).toContain('/storage/v1/object/public/product_images/login/')
+    expect(content).not.toContain('.supabase.co')
   })
 
   it('3. Modales de administración deben tener semántica de diálogo y cierre accesible (§10.9)', () => {
