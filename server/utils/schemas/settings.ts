@@ -46,7 +46,18 @@ export const StoreGeneralSettingsSchema = z.object({
   instagram_url: z.string().trim().max(250).default('').refine(isOptionalHttpsUrl, { message: 'URL de Instagram inválida' }),
   tiktok_url: z.string().trim().max(250).default('').refine(isOptionalHttpsUrl, { message: 'URL de TikTok inválida' }),
   facebook_url: z.string().trim().max(250).default('').refine(isOptionalHttpsUrl, { message: 'URL de Facebook inválida' }),
-  default_shelf_life_text: z.string().trim().min(1).max(80)
+  default_shelf_life_text: z.string().trim().min(1).max(80),
+  login_gallery_urls: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(500)
+        .refine(isOptionalHttpsUrl, { message: 'URL de imagen de login inválida' })
+    )
+    .max(10)
+    .default([])
 })
 
 export const StoreDeliverySettingsSchema = z

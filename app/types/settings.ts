@@ -18,6 +18,7 @@ export interface StoreGeneralSettings {
   tiktok_url: string
   facebook_url: string
   default_shelf_life_text: string
+  login_gallery_urls: string[]
 }
 
 export interface StoreDeliverySettings {
@@ -128,7 +129,8 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     instagram_url: '',
     tiktok_url: '',
     facebook_url: '',
-    default_shelf_life_text: '3-4 días'
+    default_shelf_life_text: '3-4 días',
+    login_gallery_urls: []
   },
   delivery: {
     enable_delivery: true,
@@ -220,7 +222,12 @@ export function mergeStoreSettings(partial?: Partial<Record<string, unknown>> | 
   return {
     store: {
       ...DEFAULT_STORE_SETTINGS.store,
-      ...(raw.store || {})
+      ...(raw.store || {}),
+      login_gallery_urls: Array.isArray((raw.store as Partial<StoreGeneralSettings> | undefined)?.login_gallery_urls)
+        ? ((raw.store as Partial<StoreGeneralSettings>).login_gallery_urls || [])
+            .map((u) => String(u || '').trim())
+            .filter(Boolean)
+        : [...DEFAULT_STORE_SETTINGS.store.login_gallery_urls]
     },
     delivery: {
       ...DEFAULT_STORE_SETTINGS.delivery,
@@ -267,7 +274,10 @@ export function mergeStoreSettings(partial?: Partial<Record<string, unknown>> | 
 
 export function toPublicStoreSettings(settings: StoreSettings): PublicStoreSettings {
   return {
-    store: { ...settings.store },
+    store: {
+      ...settings.store,
+      login_gallery_urls: [...settings.store.login_gallery_urls]
+    },
     delivery: {
       ...settings.delivery,
       allowed_meeting_points: [...settings.delivery.allowed_meeting_points],

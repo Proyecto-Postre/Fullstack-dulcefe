@@ -7,8 +7,9 @@ import {
   type StoreSettings
 } from '~/types/settings'
 import { useStoreSettings } from '~/composables/useStoreSettings'
+import AdminLoginGallerySection from './AdminLoginGallerySection.vue'
 
-type SettingsSection = 'store' | 'delivery' | 'payments' | 'operations'
+type SettingsSection = 'store' | 'delivery' | 'payments' | 'operations' | 'appearance'
 
 const activeSection = ref<SettingsSection>('store')
 const isLoading = ref<boolean>(true)
@@ -30,7 +31,8 @@ const sections: Array<{ id: SettingsSection; label: string; shortLabel: string; 
   { id: 'store', label: 'Tienda y Límites', shortLabel: 'Tienda', icon: 'lucide:store', desc: 'Estado, anuncios, contacto y topes' },
   { id: 'delivery', label: 'Entregas y Horarios', shortLabel: 'Entregas', icon: 'lucide:truck', desc: 'Modalidades, tarifas y calendario' },
   { id: 'payments', label: 'Pagos y Cuentas', shortLabel: 'Pagos', icon: 'lucide:credit-card', desc: 'Métodos, límites, Yape y Plin' },
-  { id: 'operations', label: 'Operación y Costeo', shortLabel: 'Operación', icon: 'lucide:sliders-horizontal', desc: 'Recetas, stock, KDS y alertas' }
+  { id: 'operations', label: 'Operación y Costeo', shortLabel: 'Operación', icon: 'lucide:sliders-horizontal', desc: 'Recetas, stock, KDS y alertas' },
+  { id: 'appearance', label: 'Galería de Login', shortLabel: 'Login', icon: 'lucide:images', desc: 'Fotos del inicio de sesión' }
 ]
 
 const weekdayItems = [
@@ -125,6 +127,36 @@ async function saveSettings(): Promise<void> {
     toast.error('Error al guardar', { description: msg })
   } finally {
     isSaving.value = false
+  }
+}
+
+async function handleLoginGalleryPersistedDelete(nextUrls: string[]): Promise<void> {
+  form.value.store.login_gallery_urls = [...nextUrls]
+
+  try {
+    const base = mergeStoreSettings(JSON.parse(baselineSnapshot.value))
+    base.store.login_gallery_urls = [...nextUrls]
+
+    const res = await $fetch<{ success: boolean; data: StoreSettings }>('/api/admin/settings', {
+      method: 'PUT',
+      body: {
+        store: base.store,
+        delivery: base.delivery,
+        payments: base.payments,
+        commerce: base.commerce,
+        operations: base.operations
+      }
+    })
+
+    if (res?.success && res.data) {
+      const persisted = mergeStoreSettings(res.data as unknown as Record<string, unknown>)
+      baselineSnapshot.value = JSON.stringify(persisted)
+      form.value.store.login_gallery_urls = [...persisted.store.login_gallery_urls]
+      await refreshSettings()
+      toast.success('Imagen eliminada y galería del login actualizada.')
+    }
+  } catch {
+    toast.warning('Imagen eliminada de Storage. Pulsa Guardar Cambios para actualizar la configuración.')
   }
 }
 
@@ -1077,7 +1109,7 @@ onMounted(() => {
         <!-- ========================================================= -->
         <!-- SECCIÓN 4: OPERACIÓN, COSTEO, KDS Y ALERTAS               -->
         <!-- ========================================================= -->
-        <template v-else>
+        <template v-else-if="activeSection === 'operations'">
           <!-- Almacén y Escandallo -->
           <section class="bg-white rounded-2xl border border-[#4A5D23]/10 p-4 sm:p-6 shadow-soft-sm space-y-4">
             <h3 class="text-sm sm:text-base font-black text-[#2A321B] flex items-center gap-2 border-b border-[#4A5D23]/10 pb-2.5">
@@ -1182,6 +1214,16 @@ onMounted(() => {
               </div>
             </div>
           </section>
+        </template>
+
+        <!-- ========================================================= -->
+        <!-- SECCIÓN 5: GALERÍA DE LOGIN                               -->
+        <!-- ========================================================= -->
+        <template v-else-if="activeSection === 'appearance'">
+          <AdminLoginGallerySection
+            v-model="form.store.login_gallery_urls"
+            @persisted-delete="handleLoginGalleryPersistedDelete"
+          />
         </template>
       </div>
     </div>
