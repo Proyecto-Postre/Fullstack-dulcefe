@@ -143,4 +143,28 @@ describe('Store Settings — Contratos, Proyección Pública y Validación Zod',
     })
     expect(StoreSettingsUpdateSchema.safeParse(invalidYapePhone).success).toBe(false)
   })
+
+  it('preserva y valida login_gallery_urls en proyección pública y Zod', () => {
+    const validGallery = mergeStoreSettings({
+      store: {
+        ...DEFAULT_STORE_SETTINGS.store,
+        login_gallery_urls: [
+          'https://example.com/storage/v1/object/public/product_images/login/a.jpg',
+          'https://example.com/storage/v1/object/public/product_images/login/b.jpg'
+        ]
+      }
+    })
+
+    expect(StoreSettingsUpdateSchema.safeParse(validGallery).success).toBe(true)
+    const pub = toPublicStoreSettings(validGallery)
+    expect(pub.store.login_gallery_urls).toHaveLength(2)
+
+    const invalidGallery = mergeStoreSettings({
+      store: {
+        ...DEFAULT_STORE_SETTINGS.store,
+        login_gallery_urls: ['javascript:alert(1)']
+      }
+    })
+    expect(StoreSettingsUpdateSchema.safeParse(invalidGallery).success).toBe(false)
+  })
 })
