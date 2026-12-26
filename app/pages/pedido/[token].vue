@@ -223,6 +223,7 @@ function getStatusBadgeClass(status: string): string {
       return 'bg-blue-100 text-blue-900 border-blue-300/70'
     case 'ready':
       return 'bg-emerald-100 text-emerald-900 border-emerald-300'
+    case 'completed':
     case 'delivered':
       return 'bg-[#4A5D23] text-white border-[#4A5D23]'
     case 'cancelled':
@@ -240,6 +241,7 @@ function getStatusLabel(status: string): string {
       return 'En Taller / Horneado'
     case 'ready':
       return 'Listo para Despacho'
+    case 'completed':
     case 'delivered':
       return 'Entregado'
     case 'cancelled':
@@ -257,6 +259,7 @@ function getStatusIcon(status: string): string {
       return 'lucide:chef-hat'
     case 'ready':
       return 'lucide:package-check'
+    case 'completed':
     case 'delivered':
       return 'lucide:heart-handshake'
     case 'cancelled':
@@ -277,6 +280,7 @@ const progressPercentage = computed(() => {
       return 42
     case 'ready':
       return 72
+    case 'completed':
     case 'delivered':
       return 100
     default:
@@ -382,7 +386,7 @@ const progressPercentage = computed(() => {
                           :class="getStatusBadgeClass(order.status)"
                         >
                           <span 
-                            v-if="!order.is_cancelled && order.status !== 'delivered'" 
+                            v-if="!order.is_cancelled && !['delivered', 'completed'].includes(order.status)" 
                             class="flex h-1.5 w-1.5 relative"
                           >
                             <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-75" />
@@ -450,14 +454,13 @@ const progressPercentage = computed(() => {
                   <!-- ==================== STEPPER OPERATIVO EN VIVO ==================== -->
                   <div v-if="!order.is_cancelled" class="pt-4 sm:pt-5">
                     <div class="relative pb-2">
-                      <!-- Barra conectora de fondo -->
-                      <div class="absolute top-4 sm:top-5 left-6 right-6 sm:left-8 sm:right-8 h-1.5 bg-stone-200 rounded-full" aria-hidden="true" />
-                      <!-- Barra de progreso activa coloreada -->
-                      <div 
-                        class="absolute top-4 sm:top-5 left-6 sm:left-8 h-1.5 bg-[#4A5D23] rounded-full transition-all duration-500" 
-                        :style="{ width: `calc(${progressPercentage}% - 1.5rem)` }"
-                        aria-hidden="true" 
-                      />
+                      <!-- Barra conectora de fondo + progreso exacto dentro del track -->
+                      <div class="absolute top-4 sm:top-5 left-6 right-6 sm:left-8 sm:right-8 h-1.5 bg-stone-200 rounded-full overflow-hidden" aria-hidden="true">
+                        <div
+                          class="h-full bg-[#4A5D23] rounded-full transition-all duration-500"
+                          :style="{ width: `${progressPercentage}%` }"
+                        />
+                      </div>
 
                       <div class="grid grid-cols-4 gap-1 sm:gap-2 relative">
                         <div

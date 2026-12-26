@@ -124,6 +124,25 @@ describe('Fase 6 - Subfase 6.1: Tracking Criptográfico de Invitados (ADR-002 / 
       expect(timeline[3].current).toBe(true)
     })
 
+    it('trata el estado "completed" del admin igual que "delivered" en endpoint y vista de seguimiento', async () => {
+      const fs = await import('node:fs')
+      const path = await import('node:path')
+      const endpointContent = fs.readFileSync(
+        path.resolve(__dirname, '../../server/api/orders/track/[token].get.ts'),
+        'utf-8'
+      )
+      const pageContent = fs.readFileSync(
+        path.resolve(__dirname, '../../app/pages/pedido/[token].vue'),
+        'utf-8'
+      )
+
+      expect(endpointContent).toContain("currentStatus === 'completed' || currentStatus === 'delivered'")
+      expect(endpointContent).toContain("['processing', 'ready', 'completed', 'delivered'].includes(currentStatus)")
+      expect(endpointContent).toContain("['ready', 'completed', 'delivered'].includes(currentStatus)")
+      expect(pageContent).toContain("case 'completed':")
+      expect(pageContent).toContain("!['delivered', 'completed'].includes(order.status)")
+    })
+
     it('personaliza el paso 1 cuando el pedido es por coordinación de WhatsApp', () => {
       function getStepOne(isWhatsAppCoordination: boolean) {
         return {
