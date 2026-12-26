@@ -119,8 +119,12 @@ export function extractVariantParts(name: string): { baseName: string; label: st
   return { baseName: match[1].trim(), label: match[2].trim() }
 }
 
-export function groupCatalogProducts(products: CatalogProduct[]): CatalogProductGroup[] {
+export function groupCatalogProducts(
+  products: CatalogProduct[],
+  options?: { includeHidden?: boolean }
+): CatalogProductGroup[] {
   if (!Array.isArray(products) || products.length === 0) return []
+  const includeHidden = Boolean(options?.includeHidden)
 
   const hasExplicitParent = new Set<number>()
   for (const p of products) {
@@ -133,7 +137,8 @@ export function groupCatalogProducts(products: CatalogProduct[]): CatalogProduct
   const orderedKeys: string[] = []
 
   for (const product of products) {
-    if (!product || !product.name || product.is_visible === false) continue
+    if (!product || !product.name) continue
+    if (!includeHidden && product.is_visible === false) continue
     const parsed = extractVariantParts(product.name)
     let groupKey: string
     let displayName: string

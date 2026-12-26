@@ -59,6 +59,10 @@ describe('Catalog Variants Grouping — Dulce Fe', () => {
     expect(groups).toHaveLength(2)
     expect(groups.map(g => g.displayName)).toEqual(['Postre Visible Disponible', 'Postre Pausado'])
     expect(groups[1]?.primaryProduct.is_available).toBe(false)
+
+    const allGroups = groupCatalogProducts(products, { includeHidden: true })
+    expect(allGroups).toHaveLength(3)
+    expect(allGroups.map(g => g.displayName)).toEqual(['Postre Visible Disponible', 'Postre Pausado', 'Postre Oculto'])
   })
 
   it('muestra cantidades exactas sin aprox. para bocaditos, cajas e individuales', () => {
