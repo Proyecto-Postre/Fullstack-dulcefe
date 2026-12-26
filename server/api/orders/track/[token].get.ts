@@ -81,6 +81,7 @@ export default defineEventHandler(async (event): Promise<PublicOrderTrackingDTO>
   // 5. Construcción de la línea de tiempo operativa
   const currentStatus = order.status || 'pending'
   const isCancelled = currentStatus === 'cancelled'
+  const isCompletedOrDelivered = currentStatus === 'completed' || currentStatus === 'delivered'
   const isWhatsAppCoordination = !order.address || (order.notes ? order.notes.toLowerCase().includes('whatsapp') : false)
 
   const timeline: PublicTimelineStep[] = [
@@ -98,7 +99,7 @@ export default defineEventHandler(async (event): Promise<PublicOrderTrackingDTO>
       status: 'processing',
       label: 'En Taller / Horneado',
       description: 'Nuestro equipo está elaborando y preparando tus postres con dedicación artesanal.',
-      completed: ['processing', 'ready', 'delivered'].includes(currentStatus),
+      completed: ['processing', 'ready', 'completed', 'delivered'].includes(currentStatus),
       current: currentStatus === 'processing',
       icon: 'lucide:chef-hat'
     },
@@ -106,7 +107,7 @@ export default defineEventHandler(async (event): Promise<PublicOrderTrackingDTO>
       status: 'ready',
       label: 'Listo para Entrega',
       description: 'Tus postres están listos, empacados con cuidado y preparados para despacho o entrega acordada.',
-      completed: ['ready', 'delivered'].includes(currentStatus),
+      completed: ['ready', 'completed', 'delivered'].includes(currentStatus),
       current: currentStatus === 'ready',
       icon: 'lucide:package-check'
     },
@@ -114,8 +115,8 @@ export default defineEventHandler(async (event): Promise<PublicOrderTrackingDTO>
       status: 'delivered',
       label: 'Entregado',
       description: '¡El pedido fue entregado! Disfruta tus postres Dulce Fe.',
-      completed: currentStatus === 'delivered',
-      current: currentStatus === 'delivered',
+      completed: isCompletedOrDelivered,
+      current: isCompletedOrDelivered,
       icon: 'lucide:heart-handshake'
     }
   ]
