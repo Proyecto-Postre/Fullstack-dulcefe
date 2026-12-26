@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { toast } from 'vue-sonner'
-import type { ProductRow } from '~/types/catalog'
+import type { CatalogCategory, CatalogProduct, ProductProductionCapacity, ProductRow } from '~/types/catalog'
 import type { RawMaterialRow } from '~/types/inventory'
 import type { BaseRecipeDetail, ProductBatchComposition } from '~/types/batch-recipe'
 import { useAdminRecipes, calculateSuggestedPrice } from '~/composables/admin/useAdminRecipes'
 import { useAdminBatchRecipes } from '~/composables/admin/useAdminBatchRecipes'
+import { groupCatalogProducts, normalizeCatalogText, type CatalogProductGroup } from '~/composables/useCatalog'
 import ProductModal from './ProductModal.vue'
 import BatchRecipeModal from './BatchRecipeModal.vue'
 import QuickPieceDeductionModal from './QuickPieceDeductionModal.vue'
@@ -114,6 +115,7 @@ const {
   newRecipeItem,
   isSubmittingRecipe,
   recipeErrorMessage,
+  isExporting,
   isPublishing,
   publishData,
   computedTotalCost,
@@ -262,6 +264,7 @@ async function handleAddRecipeItem(isMobile = false): Promise<void> {
   }
   const ok = await addRecipeItem()
   if (ok) {
+    refreshCapacity()
     toast.success('Insumo agregado a la receta')
     if (isMobile) {
       isMobileAddSheetOpen.value = false
@@ -274,15 +277,20 @@ async function handleAddRecipeItem(isMobile = false): Promise<void> {
 async function handleDeleteRecipeItem(id: number | string, name?: string): Promise<void> {
   const ok = await deleteRecipeItem(id)
   if (ok) {
+    refreshCapacity()
     toast.info('Insumo eliminado', { description: `${name || 'Insumo'} fue quitado de la receta.` })
   } else if (recipeErrorMessage.value) {
     toast.error('Error al quitar', { description: recipeErrorMessage.value })
   }
 }
 
-function handleExportToExcel(): void {
-  exportToExcel()
-  toast.success('Generando reporte Excel...', { description: 'El archivo descargará en breve.' })
+async function handleExportToExcel(): Promise<void> {
+  const ok = await exportToExcel()
+  if (ok) {
+    toast.success('Reporte Excel descargado', { description: 'El archivo se guardó sin alterar tu sesión actual.' })
+  } else if (recipeErrorMessage.value) {
+    toast.error('Error al exportar Excel', { description: recipeErrorMessage.value })
+  }
 }
 
 async function handlePublishProduct(isMobile = false): Promise<void> {
@@ -325,6 +333,7 @@ async function handlePublishProduct(isMobile = false): Promise<void> {
 
 function handleProductSaved(savedProduct: ProductRow, isNew: boolean): void {
   emit('refresh-catalog')
+  refreshCapacity()
   if (isNew && savedProduct?.id) {
     activeProduct.value = savedProduct
   }
@@ -333,6 +342,7 @@ function handleProductSaved(savedProduct: ProductRow, isNew: boolean): void {
 async function handleCompositionSaved(composition: ProductBatchComposition) {
   activeProductComposition.value = composition
   emit('refresh-catalog')
+  refreshCapacity()
 }
 
 async function handleDeductionCompleted() {
@@ -342,6 +352,7 @@ async function handleDeductionCompleted() {
 // Vista segmentada en móvil para Escandallo Tradicional (Cálculo vs Insumos)
 const mobileRecipeView = ref<'kpi' | 'items'>('kpi')
 const showDirectItemForm = ref(false)
+const showCompositionDetail = ref(false)
 
 // Calculadora de Mano de Obra en tiempo real por minutos (por defecto S/ 0.15/min = S/ 9.00/h)
 const laborMinutes = ref<number>(0)
@@ -492,6 +503,7 @@ watch(
     if (nextId === prevId) return
     currentRecipePage.value = 1
     showDirectItemForm.value = false
+    showCompositionDetail.value = false
   }
 )
 
@@ -526,6 +538,238 @@ function prevBatchesPage() {
   if (currentBatchesPage.value > 1) {
     currentBatchesPage.value--
   }
+}
+
+// =========================================================================
+// ÍNDICE AGRUPADO DE PRODUCTOS POR FAMILIA Y PRESENTACIONES (COSTEO)
+// =========================================================================
+const { data: categoriesRes } = useFetch<{ success: boolean; data: CatalogCategory[] }>('/api/categories', {
+  lazy: true
+})
+
+const { data: capacityRes, refresh: refreshCapacity } = useFetch<{
+  success: boolean
+  data: Record<number, ProductProductionCapacity>
+}>('/api/admin/products/production-capacity', {
+  lazy: true,
+  default: () => ({ success: true, data: {} })
+})
+
+const capacityMap = computed<Record<number, ProductProductionCapacity>>(() => {
+  return capacityRes.value?.data || {}
+})
+
+const categoryMap = computed<Map<string, CatalogCategory>>(() => {
+  const map = new Map<string, CatalogCategory>()
+  for (const cat of categoriesRes.value?.data || []) {
+    map.set(cat.id, cat)
+  }
+  return map
+})
+
+const productSearchQuery = ref('')
+const productStatusFilter = ref<'all' | 'no_recipe' | 'no_price'>('all')
+const selectedCategoryFilter = ref<string>('all')
+
+const isQuickSwitcherOpen = ref(false)
+const quickSwitcherQuery = ref('')
+const quickSwitcherContainerRef = ref<HTMLElement | null>(null)
+
+function handleDocumentClick(event: MouseEvent): void {
+  if (!isQuickSwitcherOpen.value) return
+  const target = event.target as Node | null
+  if (quickSwitcherContainerRef.value && target && !quickSwitcherContainerRef.value.contains(target)) {
+    isQuickSwitcherOpen.value = false
+  }
+}
+
+function handleDocumentKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && isQuickSwitcherOpen.value) {
+    isQuickSwitcherOpen.value = false
+  }
+}
+
+onMounted(() => {
+  updateDynamicProductGroupsPerPage()
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', updateDynamicProductGroupsPerPage)
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('click', handleDocumentClick)
+    document.addEventListener('keydown', handleDocumentKeydown)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('resize', updateDynamicProductGroupsPerPage)
+  }
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('click', handleDocumentClick)
+    document.removeEventListener('keydown', handleDocumentKeydown)
+  }
+})
+
+const allCatalogProducts = computed<ProductRow[]>(() => props.catalog?.data || [])
+
+const productGroups = computed<CatalogProductGroup[]>(() => {
+  return groupCatalogProducts(allCatalogProducts.value as CatalogProduct[], { includeHidden: true })
+})
+
+const availableCategories = computed<CatalogCategory[]>(() => {
+  const usedIds = new Set<string>()
+  for (const p of allCatalogProducts.value) {
+    if (p.category_id) usedIds.add(String(p.category_id))
+  }
+  const list = (categoriesRes.value?.data || []).filter((c) => usedIds.has(c.id))
+  return [...list].sort((a, b) => (a.sort_order ?? 999) - (b.sort_order ?? 999))
+})
+
+function isProductWithoutRecipe(productId: number): boolean {
+  return capacityMap.value[productId]?.status === 'no_recipe'
+}
+
+function isProductCosted(productId: number): boolean {
+  const cap = capacityMap.value[productId]
+  return Boolean(cap && cap.status !== 'no_recipe')
+}
+
+function getGroupCategoryName(group: CatalogProductGroup): string {
+  const catId = group.primaryProduct.category_id
+  if (!catId) return 'Sin sección'
+  return categoryMap.value.get(catId)?.name || catId
+}
+
+function countGroupMissingCosting(group: CatalogProductGroup): number {
+  return group.variants.filter((v) => isProductWithoutRecipe(v.product.id)).length
+}
+
+const noRecipeProductsCount = computed(() => {
+  return allCatalogProducts.value.filter((p) => isProductWithoutRecipe(p.id)).length
+})
+
+const noPriceProductsCount = computed(() => {
+  return allCatalogProducts.value.filter((p) => Number(p.price || 0) <= 0).length
+})
+
+const filteredProductGroups = computed<CatalogProductGroup[]>(() => {
+  const q = normalizeCatalogText(productSearchQuery.value)
+  return productGroups.value.filter((group) => {
+    if (selectedCategoryFilter.value !== 'all') {
+      const matchesCat = group.variants.some(
+        (v) => String(v.product.category_id || '') === selectedCategoryFilter.value
+      )
+      if (!matchesCat) return false
+    }
+
+    if (productStatusFilter.value === 'no_recipe') {
+      const hasMissing = group.variants.some((v) => isProductWithoutRecipe(v.product.id))
+      if (!hasMissing) return false
+    } else if (productStatusFilter.value === 'no_price') {
+      const hasNoPrice = group.variants.some((v) => Number(v.product.price || 0) <= 0)
+      if (!hasNoPrice) return false
+    }
+
+    if (q) {
+      const inTitle = normalizeCatalogText(group.displayName).includes(q)
+      const inCategory = normalizeCatalogText(getGroupCategoryName(group)).includes(q)
+      const inVariants = group.variants.some(
+        (v) =>
+          normalizeCatalogText(v.label).includes(q) ||
+          normalizeCatalogText(v.product.name).includes(q)
+      )
+      if (!inTitle && !inCategory && !inVariants) return false
+    }
+
+    return true
+  })
+})
+
+const filteredProductsTotalCount = computed(() => {
+  return filteredProductGroups.value.reduce((sum, g) => sum + g.variants.length, 0)
+})
+
+const productGroupsPerPage = ref(9)
+const currentProductGroupsPage = ref(1)
+
+function updateDynamicProductGroupsPerPage(): void {
+  if (typeof window === 'undefined') return
+  const width = window.innerWidth
+  if (width < 768) {
+    productGroupsPerPage.value = 6
+    return
+  }
+  const cols = width >= 1280 ? 3 : 2
+  // Descuenta topbar, sub-pestañas, barra de búsqueda/secciones y barra de paginado inferior
+  const availableHeight = window.innerHeight - 400
+  const cardRowHeight = 156
+  const rows = Math.max(2, Math.min(Math.floor(availableHeight / cardRowHeight), 5))
+  productGroupsPerPage.value = rows * cols
+}
+
+const totalProductGroupsPages = computed(() => {
+  return Math.max(1, Math.ceil(filteredProductGroups.value.length / productGroupsPerPage.value))
+})
+
+const paginatedProductGroups = computed<CatalogProductGroup[]>(() => {
+  const start = (currentProductGroupsPage.value - 1) * productGroupsPerPage.value
+  return filteredProductGroups.value.slice(start, start + productGroupsPerPage.value)
+})
+
+watch([productSearchQuery, productStatusFilter, selectedCategoryFilter], () => {
+  currentProductGroupsPage.value = 1
+})
+
+watch(totalProductGroupsPages, (nextTotal) => {
+  if (currentProductGroupsPage.value > nextTotal) {
+    currentProductGroupsPage.value = Math.max(1, nextTotal)
+  }
+})
+
+function resetProductFilters(): void {
+  productSearchQuery.value = ''
+  productStatusFilter.value = 'all'
+  selectedCategoryFilter.value = 'all'
+  currentProductGroupsPage.value = 1
+}
+
+const activeProductGroup = computed<CatalogProductGroup | null>(() => {
+  if (!activeProduct.value?.id) return null
+  return (
+    productGroups.value.find((group) =>
+      group.variants.some((v) => v.product.id === activeProduct.value?.id)
+    ) || null
+  )
+})
+
+const quickSwitcherGroups = computed<CatalogProductGroup[]>(() => {
+  const q = normalizeCatalogText(quickSwitcherQuery.value)
+  const list = q
+    ? productGroups.value.filter(
+        (group) =>
+          normalizeCatalogText(group.displayName).includes(q) ||
+          normalizeCatalogText(getGroupCategoryName(group)).includes(q) ||
+          group.variants.some(
+            (v) =>
+              normalizeCatalogText(v.label).includes(q) ||
+              normalizeCatalogText(v.product.name).includes(q)
+          )
+      )
+    : productGroups.value
+  return list.slice(0, 20)
+})
+
+function selectProductForCosting(product: CatalogProduct | ProductRow): void {
+  const matched = allCatalogProducts.value.find((p) => p.id === product.id) || (product as ProductRow)
+  activeProduct.value = matched
+  isQuickSwitcherOpen.value = false
+  quickSwitcherQuery.value = ''
+}
+
+function clearActiveProduct(): void {
+  activeProduct.value = null
+  isQuickSwitcherOpen.value = false
+  quickSwitcherQuery.value = ''
 }
 </script>
 
@@ -978,90 +1222,603 @@ function prevBatchesPage() {
     <!-- SUB-PESTAÑA 2: ESCANDALLO COMERCIAL DE PRODUCTOS               -->
     <!-- ============================================================== -->
     <div v-else class="space-y-4">
-      <!-- Selector de Producto y Controles de Vitrina -->
-      <header class="bg-surface px-4 py-3 sm:px-5 sm:py-3.5 rounded-2xl border border-brand-primary/15 shadow-soft-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <!-- Selector -->
-        <div class="flex items-center gap-2.5 flex-1 min-w-0">
-          <div class="w-9 h-9 rounded-xl bg-brand-primary/10 text-brand-primary flex items-center justify-center shrink-0">
-            <Icon name="lucide:cake-slice" class="w-4.5 h-4.5" />
+      <!-- VISTA 1: ÍNDICE AGRUPADO POR PRODUCTO BASE Y PRESENTACIONES -->
+      <template v-if="!activeProduct">
+        <!-- Barra de búsqueda, filtros rápidos y creación -->
+        <header class="bg-surface p-3 sm:p-4 rounded-2xl border border-brand-primary/15 shadow-soft-sm space-y-2.5 sm:space-y-3">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <!-- Buscador + Nuevo (en móvil van en la misma fila para ahorrar espacio vertical) -->
+            <div class="flex items-center gap-2 flex-1 min-w-0">
+              <div class="relative flex-1 lg:max-w-md min-w-0">
+                <Icon name="lucide:search" class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-brand-primary/45" />
+                <input
+                  v-model="productSearchQuery"
+                  type="text"
+                  placeholder="Buscar producto o presentación..."
+                  class="w-full pl-10 pr-8 py-2.5 bg-brand-cream/30 hover:bg-brand-cream/50 focus:bg-white rounded-xl border border-brand-primary/15 text-xs font-semibold text-brand-secondary focus:outline-none focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/10 transition-all placeholder:text-brand-primary/50 shadow-2xs"
+                />
+                <button
+                  v-if="productSearchQuery"
+                  type="button"
+                  @click="productSearchQuery = ''"
+                  class="absolute right-2.5 top-1/2 -translate-y-1/2 text-brand-primary/50 hover:text-brand-primary cursor-pointer"
+                  aria-label="Limpiar búsqueda"
+                >
+                  <Icon name="lucide:x" class="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <!-- Resumen de conteo (visible en sm+ al lado del buscador) -->
+              <div class="hidden sm:flex text-[11px] text-brand-primary/80 font-bold bg-brand-cream/50 px-3 py-1.5 rounded-full border border-brand-primary/10 shrink-0 items-center gap-1.5 shadow-2xs">
+                <span class="w-1.5 h-1.5 rounded-full bg-brand-primary"></span>
+                <span>{{ filteredProductGroups.length }} familias · {{ filteredProductsTotalCount }} productos</span>
+              </div>
+
+              <!-- Botón Nuevo en móvil (en la misma fila del buscador) -->
+              <button
+                type="button"
+                @click="showProductModal = true"
+                class="lg:hidden h-10 px-3 bg-brand-primary text-white rounded-xl flex items-center justify-center gap-1.5 hover:bg-[#3C4A1C] transition-colors shadow-soft-sm cursor-pointer shrink-0 text-xs font-bold active:scale-95"
+                aria-label="Nuevo Producto"
+              >
+                <Icon name="lucide:plus" class="w-4 h-4" />
+                <span>Nuevo</span>
+              </button>
+            </div>
+
+            <!-- Filtros de estado + Botón Nuevo (desktop) -->
+            <div class="flex items-center gap-2 w-full lg:w-auto">
+              <div class="grid grid-cols-3 sm:inline-flex items-center p-1 bg-brand-cream/50 rounded-xl border border-brand-primary/10 w-full sm:w-auto">
+                <button
+                  type="button"
+                  @click="productStatusFilter = 'all'"
+                  :class="[
+                    'px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center justify-center',
+                    productStatusFilter === 'all'
+                      ? 'bg-brand-primary text-white shadow-2xs'
+                      : 'text-brand-secondary hover:text-brand-primary'
+                  ]"
+                >
+                  Todos
+                </button>
+                <button
+                  type="button"
+                  @click="productStatusFilter = 'no_recipe'"
+                  :class="[
+                    'px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center justify-center gap-1',
+                    productStatusFilter === 'no_recipe'
+                      ? 'bg-amber-600 text-white shadow-2xs'
+                      : 'text-brand-secondary hover:text-amber-800'
+                  ]"
+                >
+                  <span>Sin costeo</span>
+                  <span
+                    v-if="noRecipeProductsCount > 0"
+                    :class="[
+                      'px-1.5 py-0.2 rounded-full text-[10px] font-black',
+                      productStatusFilter === 'no_recipe' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
+                    ]"
+                  >
+                    {{ noRecipeProductsCount }}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  @click="productStatusFilter = 'no_price'"
+                  :class="[
+                    'px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center justify-center gap-1',
+                    productStatusFilter === 'no_price'
+                      ? 'bg-rose-600 text-white shadow-2xs'
+                      : 'text-brand-secondary hover:text-rose-700'
+                  ]"
+                >
+                  <span>Sin precio</span>
+                  <span
+                    v-if="noPriceProductsCount > 0"
+                    :class="[
+                      'px-1.5 py-0.2 rounded-full text-[10px] font-black',
+                      productStatusFilter === 'no_price' ? 'bg-white/20 text-white' : 'bg-rose-100 text-rose-700'
+                    ]"
+                  >
+                    {{ noPriceProductsCount }}
+                  </span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                @click="showProductModal = true"
+                class="hidden lg:flex h-9 px-3.5 bg-brand-primary text-white rounded-xl items-center justify-center gap-1.5 hover:bg-[#3C4A1C] transition-colors shadow-soft-sm cursor-pointer shrink-0 text-xs font-bold active:scale-95"
+                aria-label="Nuevo Producto"
+              >
+                <Icon name="lucide:plus" class="w-4 h-4" />
+                <span>Nuevo</span>
+              </button>
+            </div>
           </div>
-          <div class="flex-1 min-w-0">
-            <CustomSelect 
-              v-model="activeProduct"
-              :options="(catalog?.data || []).map((p: ProductRow) => ({ label: p.name, value: p }))"
-              placeholder="Selecciona un pastel o producto..."
-              bgClass="bg-brand-cream/50"
-              class="w-full text-xs sm:text-sm"
-            />
+
+          <!-- Filtros por Sección del Menú (+ conteo compacto en móvil) -->
+          <div class="flex flex-col gap-2">
+            <div v-if="availableCategories.length > 0" class="flex items-center gap-1.5 overflow-x-auto pb-0.5 hide-scrollbar">
+              <button
+                type="button"
+                @click="selectedCategoryFilter = 'all'"
+                :class="[
+                  'px-3 py-1.5 rounded-full text-[11px] font-bold border transition-all shrink-0 cursor-pointer',
+                  selectedCategoryFilter === 'all'
+                    ? 'bg-brand-secondary text-white border-brand-secondary'
+                    : 'bg-brand-cream/40 text-brand-secondary border-brand-primary/15 hover:bg-brand-cream'
+                ]"
+              >
+                Todas las secciones
+              </button>
+              <button
+                v-for="cat in availableCategories"
+                :key="cat.id"
+                type="button"
+                @click="selectedCategoryFilter = cat.id"
+                :class="[
+                  'px-3 py-1.5 rounded-full text-[11px] font-bold border transition-all shrink-0 cursor-pointer',
+                  selectedCategoryFilter === cat.id
+                    ? 'bg-brand-secondary text-white border-brand-secondary'
+                    : 'bg-white text-brand-secondary border-brand-primary/15 hover:border-brand-primary/40 hover:bg-brand-cream/40'
+                ]"
+              >
+                {{ cat.name }}
+              </button>
+            </div>
+
+            <div class="sm:hidden flex items-center justify-between text-[11px] text-brand-primary/75 font-semibold px-0.5">
+              <span>{{ filteredProductGroups.length }} familias · {{ filteredProductsTotalCount }} productos</span>
+            </div>
           </div>
-          <button 
-            @click="showProductModal = true" 
-            class="h-10 px-3 bg-brand-primary text-white rounded-xl flex items-center justify-center gap-1.5 hover:bg-[#3C4A1C] transition-colors shadow-soft-sm cursor-pointer shrink-0 text-xs font-bold active:scale-95"
-            aria-label="Nuevo Producto"
+        </header>
+
+        <!-- Estado vacío cuando no hay productos en catálogo -->
+        <div
+          v-if="productGroups.length === 0"
+          class="flex flex-col items-center justify-center py-16 bg-surface rounded-2xl border border-brand-primary/15 shadow-soft-sm text-center px-4"
+        >
+          <div class="w-16 h-16 rounded-2xl bg-brand-cream border border-brand-primary/20 flex items-center justify-center text-brand-primary mb-3 shadow-inner">
+            <Icon name="lucide:calculator" class="w-8 h-8 opacity-80" />
+          </div>
+          <h3 class="text-base sm:text-lg font-playfair font-bold text-brand-secondary mb-1">
+            Aún no tienes productos registrados
+          </h3>
+          <p class="text-brand-primary/80 font-medium text-xs sm:text-sm max-w-sm mx-auto mb-4 leading-relaxed">
+            Crea tu primer producto comercial para configurar su escandallo y calcular el margen de ganancia.
+          </p>
+          <button
+            type="button"
+            @click="showProductModal = true"
+            class="px-4 py-2.5 bg-brand-primary text-white rounded-xl text-xs font-bold flex items-center gap-2 hover:bg-[#3C4A1C] shadow-soft-sm active:scale-95 transition-all cursor-pointer"
           >
             <Icon name="lucide:plus" class="w-4 h-4" />
-            <span class="hidden sm:inline">Nuevo</span>
+            <span>Crear Primer Producto</span>
           </button>
         </div>
 
-        <!-- Estado de Vitrina Comercial -->
-        <div v-if="activeProduct" class="flex items-center justify-between lg:justify-end gap-2.5 shrink-0 lg:pl-3 lg:border-l border-brand-primary/15 pt-2 lg:pt-0 border-t lg:border-t-0">
-          <span 
-            v-if="Number(activeProduct?.price || 0) > 0" 
-            class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-brand-primary/10 text-brand-primary border border-brand-primary/20 flex items-center gap-1.5"
+        <!-- Estado vacío por filtros/búsqueda -->
+        <div
+          v-else-if="filteredProductGroups.length === 0"
+          class="flex flex-col items-center justify-center py-14 bg-surface rounded-2xl border border-brand-primary/15 shadow-soft-sm text-center px-4"
+        >
+          <div class="w-12 h-12 rounded-full bg-brand-cream flex items-center justify-center text-brand-primary mb-2.5">
+            <Icon name="lucide:search-x" class="w-6 h-6" />
+          </div>
+          <p class="text-xs sm:text-sm font-bold text-brand-secondary">No se encontraron productos</p>
+          <p class="text-[11px] sm:text-xs text-brand-primary/65 mt-0.5 max-w-md">
+            Ajusta la búsqueda o los filtros activos para ver otras familias del catálogo.
+          </p>
+          <button
+            type="button"
+            @click="resetProductFilters"
+            class="mt-3 px-3.5 py-1.5 text-xs font-bold text-brand-primary bg-brand-cream/80 hover:bg-brand-primary hover:text-white rounded-xl transition-all cursor-pointer shadow-2xs"
           >
-            <span class="w-1.5 h-1.5 rounded-full bg-brand-primary"></span>
-            Vitrina Activa · S/ {{ Number(activeProduct.price).toFixed(2) }}
-          </span>
-          <span 
-            v-else 
-            class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1.5"
+            Limpiar filtros
+          </button>
+        </div>
+
+        <!-- Grid Agrupado de Familias de Productos -->
+        <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+          <article
+            v-for="group in paginatedProductGroups"
+            :key="group.key"
+            class="bg-surface rounded-2xl border border-brand-primary/15 shadow-soft-sm hover:shadow-soft-md hover:border-brand-primary/30 transition-all p-4 flex flex-col justify-between gap-2.5"
           >
-            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-            Sin precio en vitrina
+            <!-- Cabecera de familia (consistente en todas las tarjetas) -->
+            <div class="flex items-start gap-2.5 min-w-0">
+              <div class="w-10 h-10 rounded-xl bg-brand-cream/80 border border-brand-primary/15 text-brand-primary flex items-center justify-center shrink-0 overflow-hidden">
+                <img
+                  v-if="group.primaryProduct.image_url"
+                  :src="group.primaryProduct.image_url"
+                  :alt="group.displayName"
+                  class="w-full h-full object-cover"
+                />
+                <Icon v-else name="lucide:cake-slice" class="w-4.5 h-4.5" />
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 flex-wrap mb-0.5">
+                  <span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider bg-brand-cream text-brand-primary border border-brand-primary/15">
+                    {{ getGroupCategoryName(group) }}
+                  </span>
+                  <span
+                    v-if="group.variants.length > 1"
+                    class="px-2 py-0.5 rounded-full text-[9px] font-black bg-brand-primary/10 text-brand-primary"
+                  >
+                    {{ group.variants.length }} presentaciones
+                  </span>
+                  <span
+                    v-if="countGroupMissingCosting(group) > 0"
+                    class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200"
+                  >
+                    {{ countGroupMissingCosting(group) === group.variants.length ? 'Sin costeo' : `${countGroupMissingCosting(group)} sin costeo` }}
+                  </span>
+                </div>
+                <h4
+                  class="font-playfair font-bold text-sm sm:text-[15px] text-brand-secondary leading-snug line-clamp-1"
+                  :title="group.displayName"
+                >
+                  {{ group.displayName }}
+                </h4>
+              </div>
+            </div>
+
+            <!-- Zona de acción unificada: chips clicables para TODAS las tarjetas -->
+            <div class="pt-0.5">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-brand-primary/60 mb-1.5">
+                {{ group.variants.length > 1 ? 'Elige una presentación para costear:' : 'Abrir costeo de este producto:' }}
+              </p>
+
+              <!-- Múltiples presentaciones -->
+              <div v-if="group.variants.length > 1" class="flex flex-wrap gap-1.5">
+                <button
+                  v-for="variant in group.variants"
+                  :key="variant.product.id"
+                  type="button"
+                  @click="selectProductForCosting(variant.product)"
+                  class="px-2.5 py-1.5 rounded-xl border border-brand-primary/15 bg-brand-cream/40 hover:bg-brand-primary hover:text-white hover:border-brand-primary text-brand-secondary transition-all cursor-pointer flex items-center gap-1.5 text-[11px] font-bold group/chip"
+                  :title="`Abrir costeo de ${variant.product.name}`"
+                >
+                  <span
+                    :class="[
+                      'w-1.5 h-1.5 rounded-full shrink-0',
+                      isProductWithoutRecipe(variant.product.id)
+                        ? 'bg-amber-500 group-hover/chip:bg-amber-200'
+                        : isProductCosted(variant.product.id)
+                          ? 'bg-emerald-500 group-hover/chip:bg-emerald-200'
+                          : 'bg-brand-primary/35 group-hover/chip:bg-white/60'
+                    ]"
+                  ></span>
+                  <span>{{ variant.label }}</span>
+                  <span class="text-[10px] font-semibold opacity-75">
+                    {{ Number(variant.product.price || 0) > 0 ? `· S/ ${Number(variant.product.price).toFixed(2)}` : '· Sin precio' }}
+                  </span>
+                </button>
+              </div>
+
+              <!-- Producto único (mismo estilo de botón/chip interactivo que las variantes) -->
+              <button
+                v-else
+                type="button"
+                @click="selectProductForCosting(group.primaryProduct)"
+                class="w-full px-3 py-1.5 rounded-xl border border-brand-primary/15 bg-brand-cream/40 hover:bg-brand-primary hover:text-white hover:border-brand-primary text-brand-secondary transition-all cursor-pointer flex items-center justify-between gap-2 text-[11px] font-bold group/chip"
+                :title="`Abrir costeo de ${group.primaryProduct.name}`"
+              >
+                <span class="flex items-center gap-1.5 min-w-0">
+                  <span
+                    :class="[
+                      'w-1.5 h-1.5 rounded-full shrink-0',
+                      isProductWithoutRecipe(group.primaryProduct.id)
+                        ? 'bg-amber-500 group-hover/chip:bg-amber-200'
+                        : isProductCosted(group.primaryProduct.id)
+                          ? 'bg-emerald-500 group-hover/chip:bg-emerald-200'
+                          : 'bg-brand-primary/35 group-hover/chip:bg-white/60'
+                    ]"
+                  ></span>
+                  <span class="truncate">
+                    {{
+                      isProductWithoutRecipe(group.primaryProduct.id)
+                        ? 'Pendiente de costeo'
+                        : isProductCosted(group.primaryProduct.id)
+                          ? 'Escandallo activo'
+                          : 'Costeo disponible'
+                    }}
+                  </span>
+                  <span
+                    v-if="group.primaryProduct.is_visible === false"
+                    class="px-1.5 py-0.5 rounded bg-neutral-200/80 group-hover/chip:bg-white/20 text-neutral-700 group-hover/chip:text-white text-[9px] font-bold shrink-0"
+                  >
+                    Oculto
+                  </span>
+                </span>
+                <span class="flex items-center gap-1 shrink-0">
+                  <span class="text-[11px] font-black">
+                    {{ Number(group.primaryProduct.price || 0) > 0 ? `S/ ${Number(group.primaryProduct.price).toFixed(2)}` : 'Sin precio' }}
+                  </span>
+                  <Icon name="lucide:chevron-right" class="w-3.5 h-3.5 opacity-60 group-hover/chip:opacity-100 group-hover/chip:translate-x-0.5 transition-all" />
+                </span>
+              </button>
+            </div>
+          </article>
+        </div>
+
+        <!-- Paginación del índice agrupado -->
+        <div
+          v-if="totalProductGroupsPages > 1"
+          class="flex items-center justify-between gap-2 p-3 sm:p-3.5 bg-surface rounded-2xl border border-brand-primary/15 shadow-soft-sm"
+        >
+          <span class="text-xs text-brand-primary/80 font-medium">
+            Página {{ currentProductGroupsPage }} de {{ totalProductGroupsPages }}
           </span>
+          <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              @click="currentProductGroupsPage = Math.max(1, currentProductGroupsPage - 1)"
+              :disabled="currentProductGroupsPage <= 1"
+              class="px-2.5 sm:px-3 py-1.5 rounded-lg border border-brand-primary/20 text-xs font-bold text-brand-secondary hover:bg-brand-cream/60 transition-all disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1"
+              aria-label="Página anterior de productos"
+            >
+              <Icon name="lucide:chevron-left" class="w-3.5 h-3.5" />
+              <span>Anterior</span>
+            </button>
+            <button
+              type="button"
+              @click="currentProductGroupsPage = Math.min(totalProductGroupsPages, currentProductGroupsPage + 1)"
+              :disabled="currentProductGroupsPage >= totalProductGroupsPages"
+              class="px-2.5 sm:px-3 py-1.5 rounded-lg border border-brand-primary/20 text-xs font-bold text-brand-secondary hover:bg-brand-cream/60 transition-all disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1"
+              aria-label="Página siguiente de productos"
+            >
+              <span>Siguiente</span>
+              <Icon name="lucide:chevron-right" class="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
-      </header>
+      </template>
 
-      <!-- Estado cuando NO hay producto seleccionado -->
-      <div 
-        v-if="!activeProduct" 
-        class="flex flex-col items-center justify-center py-16 sm:py-24 bg-surface rounded-2xl border border-brand-primary/15 shadow-soft-sm text-center px-4"
-      >
-        <div class="w-16 h-16 rounded-2xl bg-brand-cream border border-brand-primary/20 flex items-center justify-center text-brand-primary mb-3 shadow-inner">
-          <Icon name="lucide:calculator" class="w-8 h-8 opacity-80" />
-        </div>
-        <h3 class="text-base sm:text-lg font-playfair font-bold text-brand-secondary mb-1">
-          Ningún producto comercial seleccionado
-        </h3>
-        <p class="text-brand-primary/80 font-medium text-xs sm:text-sm max-w-sm mx-auto text-balance leading-relaxed">
-          Elige un pastel o postre en el selector superior para ver su costeo por tandas o gestionar su escandallo tradicional.
-        </p>
-      </div>
+      <!-- VISTA 2: DETALLE DE COSTEO DEL PRODUCTO ACTIVO -->
+      <template v-else>
+        <!-- Header contextual con Volver, Buscador rápido y Selector de Variantes en 1 clic -->
+        <header class="bg-surface p-3.5 sm:px-5 sm:py-3.5 rounded-2xl border border-brand-primary/15 shadow-soft-sm space-y-3">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <!-- Izquierda: Volver + Identidad del producto activo -->
+            <div class="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4 min-w-0 flex-1">
+              <!-- En móvil: Volver a la izquierda y badge de Vitrina a la derecha en la misma fila -->
+              <div class="flex items-center justify-between sm:justify-start gap-2 shrink-0">
+                <button
+                  type="button"
+                  @click="clearActiveProduct"
+                  class="h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-xl border border-brand-primary/20 bg-brand-cream/50 hover:bg-brand-primary hover:text-white text-brand-secondary text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
+                  title="Volver al listado agrupado de productos"
+                >
+                  <Icon name="lucide:arrow-left" class="w-3.5 h-3.5" />
+                  <span>Listado</span>
+                </button>
 
-      <!-- CUERPO CUANDO HAY PRODUCTO -->
-      <div v-else class="space-y-4">
+                <span
+                  v-if="Number(activeProduct?.price || 0) > 0"
+                  class="sm:hidden px-2.5 py-1 rounded-full text-[10px] font-bold bg-brand-primary/10 text-brand-primary border border-brand-primary/20 inline-flex items-center gap-1 shrink-0"
+                >
+                  <span class="w-1.5 h-1.5 rounded-full bg-brand-primary"></span>
+                  Vitrina · S/ {{ Number(activeProduct.price).toFixed(2) }}
+                </span>
+                <span
+                  v-else
+                  class="sm:hidden px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 inline-flex items-center gap-1 shrink-0"
+                >
+                  <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                  Sin precio
+                </span>
+              </div>
+
+              <!-- Separador visual vertical entre botón Volver e identidad del producto en escritorio -->
+              <div class="hidden sm:block w-px h-9 bg-brand-primary/15 shrink-0" aria-hidden="true"></div>
+
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span
+                    v-if="activeProductGroup"
+                    class="text-[10px] font-bold uppercase tracking-wider text-brand-primary/70"
+                  >
+                    {{ getGroupCategoryName(activeProductGroup) }}
+                  </span>
+                  <span
+                    v-if="Number(activeProduct?.price || 0) > 0"
+                    class="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-primary/10 text-brand-primary border border-brand-primary/20 items-center gap-1"
+                  >
+                    <span class="w-1.5 h-1.5 rounded-full bg-brand-primary"></span>
+                    Vitrina · S/ {{ Number(activeProduct.price).toFixed(2) }}
+                  </span>
+                  <span
+                    v-else
+                    class="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 items-center gap-1"
+                  >
+                    <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                    Sin precio en vitrina
+                  </span>
+                </div>
+                <h3 class="font-playfair font-bold text-base sm:text-lg text-brand-secondary leading-snug break-words" :title="activeProduct.name">
+                  {{ activeProduct.name }}
+                </h3>
+              </div>
+            </div>
+
+            <!-- Derecha: Buscador rápido para saltar a otro producto + Nuevo -->
+            <div class="flex items-center gap-2 shrink-0">
+              <div ref="quickSwitcherContainerRef" class="relative flex-1 md:flex-initial">
+                <button
+                  type="button"
+                  @click="isQuickSwitcherOpen = !isQuickSwitcherOpen"
+                  class="w-full md:w-44 xl:w-56 h-9 px-3 rounded-xl border border-brand-primary/20 bg-brand-cream/40 hover:bg-brand-cream/70 text-brand-secondary text-xs font-semibold flex items-center justify-between gap-2 transition-all cursor-pointer"
+                >
+                  <span class="flex items-center gap-1.5 truncate text-brand-primary/80">
+                    <Icon name="lucide:search" class="w-3.5 h-3.5 shrink-0" />
+                    <span class="truncate">Cambiar producto...</span>
+                  </span>
+                  <Icon
+                    name="lucide:chevron-down"
+                    :class="['w-3.5 h-3.5 text-brand-primary/60 transition-transform shrink-0', isQuickSwitcherOpen ? 'rotate-180' : '']"
+                  />
+                </button>
+
+                <!-- Popover buscable agrupado -->
+                <div
+                  v-if="isQuickSwitcherOpen"
+                  class="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-[min(92vw,24rem)] bg-white rounded-2xl border border-brand-primary/20 shadow-xl z-40 overflow-hidden"
+                >
+                  <div class="p-2.5 border-b border-brand-primary/10 bg-brand-cream/30">
+                    <div class="relative">
+                      <Icon name="lucide:search" class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-brand-primary/50" />
+                      <input
+                        v-model="quickSwitcherQuery"
+                        type="text"
+                        placeholder="Escribe para buscar..."
+                        autofocus
+                        class="w-full pl-8 pr-3 py-2 bg-white rounded-xl border border-brand-primary/15 text-xs font-semibold text-brand-secondary focus:outline-none focus:border-brand-primary"
+                      />
+                    </div>
+                  </div>
+                  <div class="max-h-72 overflow-y-auto divide-y divide-brand-primary/10 p-1.5">
+                    <div
+                      v-if="quickSwitcherGroups.length === 0"
+                      class="py-6 text-center text-xs text-brand-primary/60 font-medium"
+                    >
+                      Sin coincidencias para "{{ quickSwitcherQuery }}"
+                    </div>
+                    <div
+                      v-for="group in quickSwitcherGroups"
+                      :key="group.key"
+                      class="py-2 px-2 space-y-1.5"
+                    >
+                      <div class="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          @click="selectProductForCosting(group.primaryProduct)"
+                          class="text-xs font-bold text-brand-secondary hover:text-brand-primary text-left truncate cursor-pointer"
+                        >
+                          {{ group.displayName }}
+                        </button>
+                        <span class="text-[10px] text-brand-primary/60 font-semibold shrink-0">
+                          {{ getGroupCategoryName(group) }}
+                        </span>
+                      </div>
+                      <div class="flex flex-wrap gap-1">
+                        <button
+                          v-for="variant in group.variants"
+                          :key="variant.product.id"
+                          type="button"
+                          @click="selectProductForCosting(variant.product)"
+                          :class="[
+                            'px-2 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer',
+                            variant.product.id === activeProduct?.id
+                              ? 'bg-brand-primary text-white border-brand-primary'
+                              : 'bg-brand-cream/40 text-brand-secondary border-brand-primary/15 hover:bg-brand-primary hover:text-white'
+                          ]"
+                        >
+                          {{ group.variants.length > 1 ? variant.label : 'Abrir' }}
+                          <span class="opacity-75">
+                            {{ Number(variant.product.price || 0) > 0 ? `· S/ ${Number(variant.product.price).toFixed(2)}` : '' }}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                @click="showProductModal = true"
+                class="h-9 px-3 bg-brand-primary text-white rounded-xl flex items-center justify-center gap-1.5 hover:bg-[#3C4A1C] transition-colors shadow-soft-sm cursor-pointer shrink-0 text-xs font-bold active:scale-95"
+                aria-label="Nuevo Producto"
+              >
+                <Icon name="lucide:plus" class="w-4 h-4" />
+                <span class="hidden sm:inline">Nuevo</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Selector instantáneo de presentaciones de la misma familia (1 clic) -->
+          <div
+            v-if="activeProductGroup && activeProductGroup.variants.length > 1"
+            class="pt-2.5 border-t border-brand-primary/10 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2"
+          >
+            <span class="text-[11px] font-bold text-brand-primary/75 flex items-center gap-1.5 shrink-0">
+              <Icon name="lucide:layers" class="w-3.5 h-3.5" />
+              Presentaciones:
+            </span>
+            <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 hide-scrollbar sm:flex-wrap sm:overflow-visible">
+              <button
+                v-for="variant in activeProductGroup.variants"
+                :key="variant.product.id"
+                type="button"
+                @click="selectProductForCosting(variant.product)"
+                :class="[
+                  'px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 shrink-0',
+                  variant.product.id === activeProduct?.id
+                    ? 'bg-brand-primary text-white border-brand-primary shadow-soft-sm'
+                    : 'bg-brand-cream/40 text-brand-secondary border-brand-primary/15 hover:border-brand-primary/40 hover:bg-brand-cream'
+                ]"
+              >
+                <span
+                  :class="[
+                    'w-1.5 h-1.5 rounded-full shrink-0',
+                    variant.product.id === activeProduct?.id
+                      ? 'bg-white'
+                      : isProductWithoutRecipe(variant.product.id)
+                        ? 'bg-amber-500'
+                        : isProductCosted(variant.product.id)
+                          ? 'bg-emerald-500'
+                          : 'bg-brand-primary/35'
+                  ]"
+                ></span>
+                <span>{{ variant.label }}</span>
+                <span class="text-[11px] font-semibold opacity-80">
+                  {{ Number(variant.product.price || 0) > 0 ? `· S/ ${Number(variant.product.price).toFixed(2)}` : '· Sin precio' }}
+                </span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <!-- CUERPO CUANDO HAY PRODUCTO -->
+        <div class="space-y-4">
         <!-- BANNER DE COMPOSICIÓN POR TANDAS -->
         <div class="bg-surface p-4 sm:p-5 rounded-2xl border border-brand-primary/15 shadow-soft-sm">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="flex items-center gap-3">
-              <div class="w-10 h-10 rounded-2xl bg-brand-primary/10 text-brand-primary flex items-center justify-center shrink-0">
+            <div class="flex items-center gap-3 min-w-0 flex-1">
+              <div class="w-10 h-10 rounded-xl bg-brand-primary/10 text-brand-primary flex items-center justify-center shrink-0">
                 <Icon name="lucide:layers" class="w-5 h-5" />
               </div>
-              <div>
-                <h4 class="font-playfair font-bold text-sm sm:text-base text-brand-secondary">
-                  Composición de Tanda y Empaques Directos
+              <div class="min-w-0 flex-1">
+                <h4 class="font-playfair font-bold text-sm sm:text-base text-brand-secondary leading-snug">
+                  Composición de Tanda y Empaques
                 </h4>
-                <p v-if="hasBatchComposition" class="text-xs text-brand-primary font-medium">
-                  Usa
-                  <span v-for="(m, idx) in batchMappings" :key="m.id">
-                    <span v-if="idx > 0"> + </span>
-                    {{ m.units_contained }} piezas de <strong>{{ m.base_recipe_name }} ({{ m.size_name }} · rinde {{ m.yield_units }} u)</strong>
-                  </span>
-                  <span v-if="packagingItems.length > 0"> + {{ packagingItems.length }} {{ packagingItems.length === 1 ? 'empaque' : 'empaques' }}</span>
-                </p>
-                <p v-else class="text-xs text-brand-primary/70">
-                  ¿Este postre se prepara a partir de una masa base o tanda? Configura su porción y empaques en 1 clic.
+                <div v-if="hasBatchComposition" class="flex items-center gap-1.5 flex-wrap mt-0.5">
+                  <p class="text-xs text-brand-primary font-semibold truncate max-w-full">
+                    <template v-if="batchMappings.length === 1 && batchMappings[0]">
+                      {{ batchMappings[0].units_contained }} u de <strong>{{ batchMappings[0].base_recipe_name }}</strong>
+                    </template>
+                    <template v-else>
+                      <strong>{{ batchMappings.length }} tandas combinadas</strong>
+                    </template>
+                    <span v-if="packagingItems.length > 0" class="text-brand-primary/80">
+                      · {{ packagingItems.length }} {{ packagingItems.length === 1 ? 'empaque' : 'empaques' }}
+                    </span>
+                  </p>
+                  <button
+                    type="button"
+                    @click="showCompositionDetail = !showCompositionDetail"
+                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-cream/80 hover:bg-brand-primary hover:text-white text-brand-primary border border-brand-primary/15 transition-colors cursor-pointer shrink-0"
+                    :aria-expanded="showCompositionDetail"
+                    title="Ver detalle de tandas que componen este producto"
+                  >
+                    <Icon name="lucide:info" class="w-3 h-3" />
+                    <span>{{ showCompositionDetail ? 'Ocultar' : 'Ver detalle' }}</span>
+                  </button>
+                </div>
+                <p v-else class="text-xs text-brand-primary/70 mt-0.5">
+                  Configura la tanda base, porciones y empaques de este producto en 1 clic.
                 </p>
               </div>
             </div>
@@ -1069,11 +1826,35 @@ function prevBatchesPage() {
             <button
               type="button"
               @click="showProductMappingModal = true"
-              class="px-3.5 py-2 bg-brand-primary/10 hover:bg-brand-primary hover:text-white text-brand-primary rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all self-start sm:self-auto cursor-pointer"
+              class="w-full sm:w-auto px-3.5 py-2 bg-brand-primary/10 hover:bg-brand-primary hover:text-white text-brand-primary rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0"
             >
               <Icon name="lucide:settings-2" class="w-4 h-4" />
               <span>{{ hasBatchComposition ? 'Modificar Tanda y Empaques' : 'Asignar Tanda y Empaques' }}</span>
             </button>
+          </div>
+
+          <!-- Detalle desplegable limpio de las tandas asignadas -->
+          <div
+            v-if="hasBatchComposition && showCompositionDetail"
+            class="mt-3 p-3 rounded-xl bg-brand-cream/40 border border-brand-primary/15 space-y-1.5"
+          >
+            <p class="text-[10px] font-bold uppercase tracking-wider text-brand-primary/70">
+              Detalle de tandas asignadas ({{ batchMappings.length }})
+            </p>
+            <ul class="space-y-1.5">
+              <li
+                v-for="m in batchMappings"
+                :key="m.id"
+                class="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs bg-white/80 px-2.5 py-1.5 rounded-lg border border-brand-primary/10"
+              >
+                <span class="font-bold text-brand-secondary leading-snug">
+                  {{ m.base_recipe_name }}
+                </span>
+                <span class="text-[11px] font-semibold text-brand-primary/80 shrink-0">
+                  {{ m.units_contained }} u · {{ m.size_name }} (rinde {{ m.yield_units }} u)
+                </span>
+              </li>
+            </ul>
           </div>
 
           <!-- Si ya tiene composición asignada, mostrar resumen visual -->
@@ -1121,33 +1902,43 @@ function prevBatchesPage() {
         </div>
 
         <!-- Control Segmentado Exclusivo Mobile (< lg) para alternar Resumen vs Insumos -->
-        <div class="flex lg:hidden p-1 bg-brand-cream/60 rounded-xl border border-brand-primary/10 gap-1 my-1 shadow-2xs">
-          <button
-            type="button"
-            @click="mobileRecipeView = 'kpi'"
-            :class="[
-              'flex-1 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer',
-              mobileRecipeView === 'kpi'
-                ? 'bg-brand-primary text-white shadow-soft-sm'
-                : 'text-brand-secondary hover:text-brand-primary'
-            ]"
-          >
-            <Icon name="lucide:calculator" class="w-3.5 h-3.5" />
-            <span>Cálculo & Costos</span>
-          </button>
-          <button
-            type="button"
-            @click="mobileRecipeView = 'items'"
-            :class="[
-              'flex-1 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer',
-              mobileRecipeView === 'items'
-                ? 'bg-brand-primary text-white shadow-soft-sm'
-                : 'text-brand-secondary hover:text-brand-primary'
-            ]"
-          >
-            <Icon name="lucide:list" class="w-3.5 h-3.5" />
-            <span>Insumos ({{ proratedIngredients.length + packagingItems.length + recipeItems.length }})</span>
-          </button>
+        <div class="lg:hidden bg-surface p-1.5 rounded-2xl border border-brand-primary/15 shadow-soft-sm">
+          <div class="grid grid-cols-2 p-1 bg-brand-cream/60 rounded-xl border border-brand-primary/10 gap-1">
+            <button
+              type="button"
+              @click="mobileRecipeView = 'kpi'"
+              :class="[
+                'py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer',
+                mobileRecipeView === 'kpi'
+                  ? 'bg-brand-primary text-white shadow-soft-sm'
+                  : 'text-brand-secondary hover:text-brand-primary hover:bg-white/60'
+              ]"
+            >
+              <Icon name="lucide:calculator" class="w-3.5 h-3.5 shrink-0" />
+              <span>Cálculo &amp; Costos</span>
+            </button>
+            <button
+              type="button"
+              @click="mobileRecipeView = 'items'"
+              :class="[
+                'py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer',
+                mobileRecipeView === 'items'
+                  ? 'bg-brand-primary text-white shadow-soft-sm'
+                  : 'text-brand-secondary hover:text-brand-primary hover:bg-white/60'
+              ]"
+            >
+              <Icon name="lucide:list" class="w-3.5 h-3.5 shrink-0" />
+              <span>Insumos</span>
+              <span
+                :class="[
+                  'px-1.5 py-0.5 rounded-full text-[10px] font-black shrink-0',
+                  mobileRecipeView === 'items' ? 'bg-white/20 text-white' : 'bg-brand-primary/10 text-brand-primary'
+                ]"
+              >
+                {{ proratedIngredients.length + packagingItems.length + recipeItems.length }}
+              </span>
+            </button>
+          </div>
         </div>
 
         <!-- ESCANDALLO DIRECTO TRADICIONAL (RETROCOMPATIBILIDAD) -->
@@ -1337,17 +2128,28 @@ function prevBatchesPage() {
               </button>
             </section>
 
-            <!-- Botón discreto para mostrar Insumo Directo solo si se requiere un extra fuera de tanda -->
-            <div v-if="hasBatchComposition && !showDirectItemForm" class="flex justify-end">
-              <button
-                type="button"
-                @click="showDirectItemForm = true"
-                class="text-[11px] font-semibold text-brand-primary/70 hover:text-brand-primary flex items-center gap-1 cursor-pointer transition-colors"
-              >
-                <Icon name="lucide:plus" class="w-3.5 h-3.5" />
-                <span>Agregar extra puntual fuera de tanda</span>
-              </button>
-            </div>
+            <!-- Tarjeta discreta colapsable para agregar un extra puntual fuera de tanda -->
+            <button
+              v-if="hasBatchComposition && !showDirectItemForm"
+              type="button"
+              @click="showDirectItemForm = true"
+              class="w-full bg-surface/75 hover:bg-surface px-4 py-3 rounded-2xl border border-dashed border-brand-primary/25 hover:border-brand-primary/50 shadow-2xs transition-all flex items-center justify-between gap-3 text-left cursor-pointer group"
+            >
+              <span class="flex items-center gap-2.5 min-w-0">
+                <span class="w-7 h-7 rounded-lg bg-brand-cream/80 group-hover:bg-brand-primary text-brand-primary group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                  <Icon name="lucide:plus" class="w-3.5 h-3.5" />
+                </span>
+                <span class="min-w-0">
+                  <span class="block text-xs font-bold text-brand-secondary group-hover:text-brand-primary transition-colors">
+                    Agregar extra puntual fuera de tanda
+                  </span>
+                  <span class="block text-[10px] font-medium text-brand-primary/65 truncate">
+                    Opcional · insumos o toppings adicionales solo para este producto
+                  </span>
+                </span>
+              </span>
+              <Icon name="lucide:chevron-down" class="w-4 h-4 text-brand-primary/50 group-hover:text-brand-primary shrink-0 transition-colors" />
+            </button>
 
             <!-- Formulario agregar insumo directo (visible por defecto solo si no usa tandas) -->
             <section
@@ -1408,23 +2210,25 @@ function prevBatchesPage() {
               mobileRecipeView === 'items' ? 'block' : 'hidden lg:block'
             ]"
           >
-            <div class="flex items-center justify-between">
-              <h4 class="text-xs font-bold uppercase tracking-wider text-brand-secondary flex items-center gap-1.5">
-                <Icon name="lucide:list" class="w-4 h-4 text-brand-primary" />
-                <span v-if="hasBatchComposition">
+            <div class="flex items-center justify-between gap-2">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-brand-secondary flex items-center gap-1.5 min-w-0">
+                <Icon name="lucide:list" class="w-4 h-4 text-brand-primary shrink-0" />
+                <span v-if="hasBatchComposition" class="truncate">
                   Insumos Porcionados por Tanda ({{ proratedIngredients.length }})
                 </span>
-                <span v-else>
+                <span v-else class="truncate">
                   Insumos Directos Registrados ({{ recipeItems.length }})
                 </span>
               </h4>
               <button
                 type="button"
                 @click="handleExportToExcel"
-                class="text-xs font-bold text-brand-primary hover:underline flex items-center gap-1 cursor-pointer"
+                :disabled="isExporting"
+                class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-800 hover:text-white border border-emerald-200 hover:border-emerald-600 text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer active:scale-95 disabled:opacity-50 shrink-0"
               >
-                <Icon name="lucide:download" class="w-3.5 h-3.5" />
-                <span>Exportar Excel</span>
+                <Icon v-if="isExporting" name="lucide:loader-2" class="w-3.5 h-3.5 animate-spin" />
+                <Icon v-else name="lucide:file-spreadsheet" class="w-3.5 h-3.5" />
+                <span>{{ isExporting ? 'Exportando...' : 'Exportar Excel' }}</span>
               </button>
             </div>
 
@@ -1494,8 +2298,8 @@ function prevBatchesPage() {
 
             <!-- 3. Insumos Directos Adicionales (si existen o si no usa tandas) -->
             <div v-if="!hasBatchComposition || recipeItems.length > 0" :class="hasBatchComposition ? 'pt-3 border-t border-brand-primary/10 space-y-2' : 'space-y-2'">
-              <h5 v-if="hasBatchComposition" class="text-[11px] font-bold uppercase tracking-wider text-brand-secondary flex items-center gap-1.5">
-                <Icon name="lucide:plus-circle" class="w-3.5 h-3.5 text-brand-primary" />
+              <h5 v-if="hasBatchComposition" class="text-[11px] font-bold uppercase tracking-wider text-sky-800 flex items-center gap-1.5">
+                <Icon name="lucide:plus-circle" class="w-3.5 h-3.5 text-sky-600" />
                 Insumos Directos Adicionales ({{ recipeItems.length }})
               </h5>
 
@@ -1507,10 +2311,23 @@ function prevBatchesPage() {
                 <div
                   v-for="item in paginatedRecipeItems"
                   :key="item.id"
-                  class="p-2.5 bg-brand-cream/20 rounded-xl border border-brand-primary/10 flex items-center justify-between text-xs"
+                  :class="[
+                    'p-2.5 rounded-xl border flex items-center justify-between text-xs',
+                    hasBatchComposition
+                      ? 'bg-sky-50/60 border-sky-200/80'
+                      : 'bg-brand-cream/20 border-brand-primary/10'
+                  ]"
                 >
-                  <div>
-                    <span class="font-bold text-brand-secondary">{{ item.material_name || item.name || 'Insumo' }}</span>
+                  <div class="min-w-0 pr-2">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="font-bold text-brand-secondary">{{ item.material_name || item.name || 'Insumo' }}</span>
+                      <span
+                        v-if="hasBatchComposition"
+                        class="px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-sky-100 text-sky-800 border border-sky-200"
+                      >
+                        Extra
+                      </span>
+                    </div>
                     <span class="text-brand-primary/70 block text-[11px]">
                       {{ item.quantity_used }} {{ item.unit }} &times; S/ {{ Number(item.unit_cost ?? item.cost_per_unit ?? 0).toFixed(4) }}
                     </span>
@@ -1562,6 +2379,7 @@ function prevBatchesPage() {
           </div>
         </div>
       </div>
+      </template>
     </div>
 
     <!-- ========================================== -->

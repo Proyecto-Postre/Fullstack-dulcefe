@@ -167,5 +167,18 @@ describe('Fase 4 (PR-4d): Dominio Recetas y Escandallos - Costeo, Rentabilidad y
       expect(content).toContain("filteredBatches.length === 0")
       expect(content).toContain("No se encontraron tandas")
     })
+
+    it('AdminRecipesTab.vue agrupa productos por familia y permite cambiar entre presentaciones en 1 clic', () => {
+      const componentPath = path.resolve(__dirname, '../../app/components/admin/AdminRecipesTab.vue')
+      const content = fs.readFileSync(componentPath, 'utf-8')
+
+      expect(content).toContain('groupCatalogProducts')
+      expect(content).toContain('includeHidden: true')
+      expect(content).toContain('filteredProductGroups')
+      expect(content).toContain('activeProductGroup')
+      expect(content).toContain('Presentaciones:')
+      expect(content).toContain('Cambiar producto...')
+      expect(content).toContain('Sin costeo')
+    })
   })
 })

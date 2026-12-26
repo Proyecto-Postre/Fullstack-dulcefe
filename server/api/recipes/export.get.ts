@@ -1,6 +1,7 @@
 import { serverSupabaseClient } from '#supabase/server'
 import ExcelJS from 'exceljs'
 import type { Database } from '~/types/database.types'
+import { BatchRecipeService } from '../../services/batch-recipe.service'
 
 interface RawMaterialInfo {
   name: string
@@ -12,6 +13,13 @@ interface RawMaterialInfo {
 interface RecipeItemExportRow {
   quantity_used: number
   raw_materials: RawMaterialInfo | RawMaterialInfo[] | null
+}
+
+interface ExportIngredientLine {
+  name: string
+  qty: number
+  unit: string
+  costUnit: number
 }
 
 export default defineEventHandler(async (event) => {
@@ -41,7 +49,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: 'Producto no encontrado.' })
   }
 
-  // Fetch recipe items
+  // Fetch recipe items (insumos directos tradicionales o extras)
   const { data: items } = await supabase
     .from('recipe_items')
     .select(`
@@ -54,6 +62,67 @@ export default defineEventHandler(async (event) => {
       )
     `)
     .eq('product_id', productId)
+
+  // Fetch composición de tandas maestras y empaques directos
+  const composition = await BatchRecipeService.getProductBatchComposition(
+    event,
+    productId,
+    `export-${productId}-${Date.now()}`
+  )
+
+  const exportLines: ExportIngredientLine[] = []
+
+  // 1. Insumos prorrateados de Tandas Maestras
+  for (const ing of composition.prorated_ingredients || []) {
+    exportLines.push({
+      name: `${ing.material_name} (Tanda)`,
+      qty: Number(ing.quantity_used || 0),
+      unit: ing.unit || '',
+      costUnit: Number(ing.cost_per_unit || 0)
+    })
+  }
+
+  // 2. Empaques directos de la composición
+  for (const pkg of composition.packaging_items || []) {
+    exportLines.push({
+      name: `${pkg.material_name} (Empaque)`,
+      qty: Number(pkg.quantity_used || 0),
+      unit: pkg.unit || '',
+      costUnit: Number(pkg.unit_cost || 0)
+    })
+  }
+
+  // 3. Insumos directos tradicionales o extras
+  const hasBatch = (composition.mappings?.length || 0) > 0
+  if (items && items.length > 0) {
+    for (const item of items as unknown as RecipeItemExportRow[]) {
+      const mat = Array.isArray(item.raw_materials) ? item.raw_materials[0] : item.raw_materials
+      const costPerUnit = (mat && mat.purchase_quantity > 0)
+        ? Number(mat.purchase_price) / Number(mat.purchase_quantity)
+        : 0
+      const baseName = mat?.name || 'Insumo desconocido'
+
+      exportLines.push({
+        name: hasBatch ? `${baseName} (Extra)` : baseName,
+        qty: Number(item.quantity_used || 0),
+        unit: mat?.unit || '',
+        costUnit: costPerUnit
+      })
+    }
+  }
+
+  // CIF prorrateado embebido en tandas (si las tandas maestras tienen mano de obra/servicios propios)
+  const proratedMaterialsCost = (composition.prorated_ingredients || []).reduce(
+    (sum, ing) => sum + Number(ing.total_cost || 0),
+    0
+  )
+  const embeddedBatchCif = Math.max(
+    0,
+    Number((Number(composition.dough_total_cost || 0) - proratedMaterialsCost).toFixed(2))
+  )
+
+  // Evitar doble conteo de empaques cuando ya están detallados en packaging_items
+  const manualPackagingCost = (composition.packaging_items?.length || 0) > 0 ? 0 : packaging
 
   // Crear el libro de Excel
   const workbook = new ExcelJS.Workbook()
@@ -74,7 +143,7 @@ export default defineEventHandler(async (event) => {
 
   // Configurar anchos de columna
   worksheet.columns = [
-    { header: 'Insumo', key: 'name', width: 35 },
+    { header: 'Insumo', key: 'name', width: 40 },
     { header: 'Cantidad Usada', key: 'qty', width: 18 },
     { header: 'Unidad', key: 'unit', width: 12 },
     { header: 'Costo Unitario', key: 'costUnit', width: 20 },
@@ -94,32 +163,31 @@ export default defineEventHandler(async (event) => {
   // Variables para rastrear las filas
   let currentRow = 2
   const firstIngredientRow = currentRow
+  let ingredientsTotalResult = 0
 
   // Llenar ingredientes
-  if (items && items.length > 0) {
-    (items as unknown as RecipeItemExportRow[]).forEach((item, index) => {
-      const mat = Array.isArray(item.raw_materials) ? item.raw_materials[0] : item.raw_materials
-      const costPerUnit = (mat && mat.purchase_quantity > 0) 
-        ? Number(mat.purchase_price) / Number(mat.purchase_quantity) 
-        : 0
+  if (exportLines.length > 0) {
+    exportLines.forEach((line, index) => {
+      const lineTotal = Number((line.qty * line.costUnit).toFixed(4))
+      ingredientsTotalResult += lineTotal
 
       const row = worksheet.addRow({
-        name: mat?.name || 'Insumo desconocido',
-        qty: Number(item.quantity_used),
-        unit: mat?.unit || '',
-        costUnit: costPerUnit
+        name: line.name,
+        qty: line.qty,
+        unit: line.unit,
+        costUnit: line.costUnit
       })
-      
+
       // Aplicar fórmula al Costo Parcial (Cantidad * Costo Unitario)
-      row.getCell('costTotal').value = { formula: `B${currentRow}*D${currentRow}`, result: Number(item.quantity_used) * costPerUnit }
-      
+      row.getCell('costTotal').value = { formula: `B${currentRow}*D${currentRow}`, result: lineTotal }
+
       // Formato y estilos de celda
       row.eachCell((cell, colNumber) => {
         cell.border = thinBorder
         cell.alignment = { vertical: 'middle' }
         if (colNumber > 1) cell.alignment.horizontal = 'center'
         if (colNumber === 4 || colNumber === 5) cell.alignment.horizontal = 'right'
-        
+
         // Cebra sutil
         if (index % 2 !== 0) {
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF9FAFB' } }
@@ -129,7 +197,7 @@ export default defineEventHandler(async (event) => {
       row.getCell('qty').numFmt = '#,##0.00'
       row.getCell('costUnit').numFmt = '"S/" #,##0.0000'
       row.getCell('costTotal').numFmt = '"S/" #,##0.00'
-      
+
       currentRow++
     })
   } else {
@@ -138,8 +206,30 @@ export default defineEventHandler(async (event) => {
     row.eachCell((cell) => { cell.border = thinBorder })
     currentRow++
   }
-  
+
   const lastIngredientRow = currentRow - 1
+
+  // Fila de Subtotal inmediatamente debajo de los insumos y empaques
+  const subtotalRowIndex = currentRow
+  const subtotalRow = worksheet.addRow({ name: 'Subtotal Insumos y Empaques' })
+  worksheet.mergeCells(`A${subtotalRowIndex}:D${subtotalRowIndex}`)
+  subtotalRow.getCell(1).font = { bold: true, color: { argb: 'FF2A321B' }, size: 10 }
+  subtotalRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'right', indent: 1 }
+  subtotalRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF4F1E1' } }
+  subtotalRow.getCell(1).border = thinBorder
+
+  const subtotalCostCell = subtotalRow.getCell('costTotal')
+  subtotalCostCell.value = {
+    formula: `SUM(E${firstIngredientRow}:E${lastIngredientRow})`,
+    result: Number(ingredientsTotalResult.toFixed(2))
+  }
+  subtotalCostCell.numFmt = '"S/" #,##0.00'
+  subtotalCostCell.font = { bold: true, color: { argb: 'FF2A321B' }, size: 11 }
+  subtotalCostCell.alignment = { vertical: 'middle', horizontal: 'right' }
+  subtotalCostCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF4F1E1' } }
+  subtotalCostCell.border = thinBorder
+  subtotalRow.height = 22
+  currentRow++
 
   // Espacio en blanco
   currentRow++
@@ -162,22 +252,26 @@ export default defineEventHandler(async (event) => {
     const row = worksheet.addRow({ name })
     row.getCell('costTotal').value = val
     row.getCell('costTotal').numFmt = '"S/" #,##0.00'
-    
+
     // Merge de A hasta D
     worksheet.mergeCells(`A${currentRow}:D${currentRow}`)
-    
+
     row.getCell(1).alignment = { vertical: 'middle', indent: 1 }
     row.getCell('costTotal').alignment = { vertical: 'middle', horizontal: 'right' }
     row.getCell(1).border = thinBorder
     row.getCell('costTotal').border = thinBorder
-    
+
     currentRow++
     return currentRow - 1
   }
 
-  const rowPkgNum = addFixedCostRow('Empaques y Bases', packaging)
-  const rowUtilNum = addFixedCostRow('Servicios (Luz, Agua, Gas)', utilities)
-  const rowLaborNum = addFixedCostRow('Mano de Obra', labor)
+  const fixedCostRows: number[] = []
+  if (embeddedBatchCif > 0) {
+    fixedCostRows.push(addFixedCostRow('CIF Prorrateado de Tandas Maestras', embeddedBatchCif))
+  }
+  fixedCostRows.push(addFixedCostRow('Empaques y Bases (adicional)', manualPackagingCost))
+  fixedCostRows.push(addFixedCostRow('Servicios (Luz, Agua, Gas)', utilities))
+  fixedCostRows.push(addFixedCostRow('Mano de Obra', labor))
 
   // Espacio en blanco
   currentRow++
@@ -198,32 +292,44 @@ export default defineEventHandler(async (event) => {
   const addTotalRow = (name: string, formulaStr: string, colorHex: string, defaultResult: number) => {
     const row = worksheet.addRow({ name })
     worksheet.mergeCells(`A${currentRow}:D${currentRow}`)
-    
+
     row.getCell(1).font = { bold: true, size: 11 }
     row.getCell(1).alignment = { vertical: 'middle', horizontal: 'right', indent: 1 }
     row.getCell(1).border = thinBorder
-    
+
     const costCell = row.getCell('costTotal')
     if (formulaStr.startsWith('=')) {
-        costCell.value = { formula: formulaStr.substring(1), result: defaultResult }
+      costCell.value = { formula: formulaStr.substring(1), result: defaultResult }
     } else {
-        costCell.value = defaultResult
+      costCell.value = defaultResult
     }
-    
+
     costCell.numFmt = '"S/" #,##0.00'
     costCell.font = { bold: true, color: { argb: colorHex }, size: 12 }
     costCell.alignment = { vertical: 'middle', horizontal: 'right' }
     costCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF9FAFB' } }
     costCell.border = thinBorder
-    
+
     row.height = 22
     currentRow++
     return currentRow - 1
   }
 
-  const totalRowIndex = addTotalRow('Costo Total de Producción', `=SUM(E${firstIngredientRow}:E${lastIngredientRow}) + E${rowPkgNum} + E${rowUtilNum} + E${rowLaborNum}`, 'FF991B1B', 0)
-  const priceRowIndex = addTotalRow('Precio de Venta Sugerido', 'value', 'FF2A321B', Number(product.price))
-  addTotalRow('Margen Bruto (Ganancia)', `=E${priceRowIndex} - E${totalRowIndex}`, 'FF4A5D23', 0)
+  const totalCostResult = Number(
+    (ingredientsTotalResult + embeddedBatchCif + manualPackagingCost + utilities + labor).toFixed(2)
+  )
+  const salePriceResult = Number(product.price || 0)
+  const grossMarginResult = Number((salePriceResult - totalCostResult).toFixed(2))
+
+  const fixedSumExpr = fixedCostRows.map((r) => `E${r}`).join(' + ')
+  const totalRowIndex = addTotalRow(
+    'Costo Total de Producción',
+    `=E${subtotalRowIndex} + ${fixedSumExpr}`,
+    'FF991B1B',
+    totalCostResult
+  )
+  const priceRowIndex = addTotalRow('Precio de Venta en Vitrina', 'value', 'FF2A321B', salePriceResult)
+  addTotalRow('Margen Bruto (Ganancia)', `=E${priceRowIndex} - E${totalRowIndex}`, 'FF4A5D23', grossMarginResult)
 
   // Generar Buffer
   const buffer = await workbook.xlsx.writeBuffer()

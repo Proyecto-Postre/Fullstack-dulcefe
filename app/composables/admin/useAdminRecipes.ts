@@ -158,9 +158,10 @@ export function useAdminRecipes(
     }
   }
 
-  function exportToExcel(): void {
-    if (!activeProduct.value?.id) return
+  async function exportToExcel(): Promise<boolean> {
+    if (!activeProduct.value?.id || isExporting.value) return false
     isExporting.value = true
+    recipeErrorMessage.value = ''
 
     const params = new URLSearchParams({
       productId: String(activeProduct.value.id),
@@ -170,13 +171,52 @@ export function useAdminRecipes(
     })
 
     const url = `/api/recipes/export?${params.toString()}`
-    if (typeof window !== 'undefined') {
-      window.location.href = url
-    }
+    try {
+      if (typeof window === 'undefined' || typeof document === 'undefined') {
+        return false
+      }
 
-    setTimeout(() => {
+      const response = await fetch(url, { credentials: 'include' })
+      if (!response.ok) {
+        let message = 'No se pudo generar el archivo Excel.'
+        try {
+          const errJson = (await response.json()) as { statusMessage?: string; message?: string }
+          message = errJson.statusMessage || errJson.message || message
+        } catch {
+          // respuesta no JSON
+        }
+        recipeErrorMessage.value = message
+        return false
+      }
+
+      const blob = await response.blob()
+      const disposition = response.headers.get('content-disposition') || ''
+      const filenameMatch = disposition.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i)
+      const fallbackSlug = (activeProduct.value.name || 'escandallo')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/gi, '-')
+        .replace(/(^-|-$)/g, '')
+      const filename = filenameMatch?.[1]
+        ? decodeURIComponent(filenameMatch[1])
+        : `escandallo-${fallbackSlug || activeProduct.value.id}.xlsx`
+
+      const objectUrl = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = objectUrl
+      link.download = filename
+      link.style.display = 'none'
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+      return true
+    } catch (err: unknown) {
+      const fetchErr = err as { message?: string }
+      recipeErrorMessage.value = fetchErr.message || 'Error al descargar el archivo Excel.'
+      return false
+    } finally {
       isExporting.value = false
-    }, 1000)
+    }
   }
 
   async function publishProduct(cifOverride?: {
